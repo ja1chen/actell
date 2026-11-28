@@ -78,18 +78,21 @@ struct PhoneAgentLiveActivity: Widget {
                         .foregroundStyle(activityTint(context))
                 }
             } minimal: {
-                // Coexisting activities use this whole presentation, including
-                // the attached leading slot. Suppress updates at its root, not
-                // just when the symbol name changes inside IslandSymbol.
+                // Coexisting activities (such as Screen Recording) render in the
+                // attached leading slot using this presentation. Follow only the
+                // right-side status channel and disable animations via transaction
+                // without `.transition(.identity)`, which otherwise keeps both the
+                // outgoing and incoming symbols visible at full opacity during
+                // host-driven archive updates.
                 let showsStatus = !standby && context.state.presentsStatus
-                IslandSymbol(name: showsStatus ? (stale ? "exclamationmark.circle" : context.state.symbol)
-                             : identitySymbol(context.state.awaitingReply))
+                IslandSymbol(name: context.state.minimalSymbol(stale: stale))
                     .foregroundStyle(activityTint(context))
                     .accessibilityLabel(showsStatus ? (stale ? String(localized: "View") : context.state.compactTitle) : AppIdentity.displayName)
                     .contentTransition(.identity)
-                    .transition(.identity)
-                    .animation(nil, value: context.state)
-                    .animation(nil, value: context.isStale)
+                    .transaction {
+                        $0.animation = nil
+                        $0.disablesAnimations = true
+                    }
             }
             .widgetURL(activityURL(context))
             .keylineTint(activityTint(context))
@@ -209,6 +212,8 @@ private func previewState(_ phase: AgentActivityAttributes.Phase,
     PhoneAgentLiveActivity()
 } contentStates: {
     previewState(.working, operation: .command)
+    previewState(.thinking)
+    previewState(.working, awaitingReply: true)
 }
 
 #Preview("Lock screen card · working", as: .content, using: previewAttributes) {

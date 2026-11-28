@@ -595,18 +595,31 @@ import ActivityKit
             let tool = ToolStep(callID: "test", name: name, state: .running, detail: "")
             var state = AgentActivityAttributes.ContentState(phase: .working, completedTools: 0, updatedAt: Date(), operation: .tool(name))
             XCTAssertEqual(state.symbol, tool.symbol)
+            XCTAssertEqual(state.minimalSymbol(stale: false), tool.symbol)
+            XCTAssertEqual(state.minimalSymbol(stale: true), "exclamationmark.circle")
             XCTAssertEqual(state.title, state.operation?.title)
             XCTAssertEqual(state.compactTitle, state.operation?.compactTitle)
             for phase in [AgentActivityAttributes.Phase.completed, .stopped, .interrupted, .blocked] {
                 state.phase = phase
                 XCTAssertEqual(state.symbol, phase.symbol)
+                XCTAssertEqual(state.minimalSymbol(stale: false), phase.symbol)
                 XCTAssertEqual(state.title, phase.title)
             }
         }
         let old = AgentActivityAttributes.ContentState(phase: .thinking, completedTools: 0, updatedAt: Date())
         let data = try JSONEncoder().encode(old)
-        XCTAssertEqual(try JSONDecoder().decode(AgentActivityAttributes.ContentState.self, from: data).symbol, "brain")
+        let decoded = try JSONDecoder().decode(AgentActivityAttributes.ContentState.self, from: data)
+        XCTAssertEqual(decoded.symbol, "brain")
+        XCTAssertEqual(decoded.minimalSymbol(stale: false), "brain")
+        XCTAssertEqual(decoded.minimalSymbol(stale: true), "exclamationmark.circle")
         XCTAssertEqual(AgentActivityAttributes.Phase.working.symbol, "gearshape")
+        let clearedWaiting = AgentActivityAttributes.ContentState(phase: .working, completedTools: 0, updatedAt: Date(), awaitingReply: true)
+        XCTAssertEqual(clearedWaiting.minimalSymbol(stale: false), "sparkles")
+        let clearedIdle = AgentActivityAttributes.ContentState(phase: .working, completedTools: 0, updatedAt: Date())
+        XCTAssertEqual(clearedIdle.minimalSymbol(stale: false), "sparkles")
+        let standby = AgentActivityAttributes.ContentState(phase: .standby, completedTools: 0, updatedAt: Date(), awaitingReply: true)
+        XCTAssertEqual(standby.minimalSymbol(stale: false), "sparkles")
+        XCTAssertEqual(standby.minimalSymbol(stale: true), "sparkles")
     }
     func testStrictRouteRoundTripRejectsActionAndMalformedParameters() throws {
         let route = AgentActivityRoute(sessionID: UUID(), runID: UUID(), approvalID: UUID())

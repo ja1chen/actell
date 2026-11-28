@@ -31,6 +31,13 @@ struct AgentActivityAttributes: ActivityAttributes {
         /// Working without an operation is the cleared state: the activity stays
         /// alive but presents no status row until the next meaningful event.
         var presentsStatus: Bool { !(phase == .working && operation == nil) }
+        /// Minimal presentation mirrors only the right-side status channel
+        /// (thinking / tool / approval / terminal) and falls back to the resting
+        /// app icon when idle or cleared, instead of multiplexing `awaitingReply`.
+        func minimalSymbol(stale: Bool) -> String {
+            guard phase != .standby, presentsStatus else { return "sparkles" }
+            return stale ? "exclamationmark.circle" : symbol
+        }
         var title: String {
             [.working, .executing].contains(phase) ? (operation?.title ?? phase.title) : phase.title
         }
