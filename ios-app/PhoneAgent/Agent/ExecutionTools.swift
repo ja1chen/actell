@@ -12,6 +12,8 @@ struct ExecutionTool: AgentTool {
     let workspace: FileWorkspace
     let canExecute: @Sendable () async -> Bool
     let authorizeMutation: @Sendable (ToolInvocation, String) async -> Bool
+    var defaultMaxTimeoutMs: Int = 300_000
+    var hostBridgeFactory: (@Sendable (ToolInvocation, URL) -> (any CommandHostBridge)?)? = nil
     var onResult: (@Sendable (ToolInvocation, ToolOutcome) async -> Void)? = nil
 
     var descriptor: ToolDescriptor {
@@ -34,9 +36,15 @@ struct ExecutionTool: AgentTool {
             required = ["file_path", "content"]
             description = "Create or replace a UTF-8 text file after host authorization. Parent directories can be created. Atomic file replacement using the App's filesystem permissions."
         case .bash:
-            properties = ["description": DeviceTool.actionDescriptionParameter, "command": DeviceTool.property("string", "Command text to execute. Availability, options and shell syntax are determined at runtime. Use stdout, stderr and the exit code to choose the next step; missing programs return exit 127."), "timeoutMs": DeviceTool.property("integer", "Timeout in milliseconds, 100..30000; default 10000. Requests cancellation rather than enforcing a hard deadline. Partial effects may remain; do not automatically repeat a timed-out command."), "workdir": path]
+            properties = [
+                "description": DeviceTool.actionDescriptionParameter,
+                "command": DeviceTool.property("string", "Command text to execute. Availability, options and shell syntax are determined at runtime. Use stdout, stderr and the exit code to choose the next step; missing programs return exit 127."),
+                "timeoutMs": DeviceTool.property("integer", "Timeout in milliseconds, 100..maxTimeoutMs. Defaults to 10000 when maxTimeoutMs is omitted, or maxTimeoutMs when maxTimeoutMs is explicitly set. Requests cancellation rather than enforcing a hard deadline. Partial effects may remain; do not automatically repeat a timed-out command."),
+                "maxTimeoutMs": DeviceTool.property("integer", "Optional timeout ceiling in milliseconds for long-running commands or scripts; defaults to 300000 (5 minutes) and can be adjusted up to 3600000 (1 hour)."),
+                "workdir": path
+            ]
             required = ["description", "command"]
-            description = "Run a command from the selected conversation working directory after host authorization. Commands may read or modify files with the App's sandbox permissions; the working directory is not filesystem isolation. This runs ios_system, not GNU Bash. command and printf are unavailable: use echo for simple text and python3 for formatted output or multi-step logic. Send independent native commands in separate calls rather than joining them with semicolons. No interactive input or background-job management is provided. Inspect stdout, stderr and the exit code before choosing the next action. If the result is outcomeUnknown, the command may already have taken effect. Verify the result before repeating it. Never include secrets in command arguments."
+            description = "Run a command from the selected conversation working directory after host authorization. Commands may read or modify files with the App's sandbox permissions; the working directory is not filesystem isolation. This runs ios_system, not GNU Bash. command and printf are unavailable: use echo for simple text and python3 for formatted output or multi-step logic. Authorized Actell host tools can be invoked via `actell <tool> [<json>]` (or from Python via `subprocess.run([\"actell\", ...])`; run `actell --list` to inspect available tools). Send independent native commands in separate calls rather than joining them with semicolons. No interactive input or background-job management is provided. Inspect stdout, stderr and the exit code before choosing the next action. If the result is outcomeUnknown, the command may already have taken effect. Verify the result before repeating it. Never include secrets in command arguments."
         }
         return .init(name: name, description: description, parameters: .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(ProviderCore.JSONValue.string)), "additionalProperties": .bool(true)]), effect: kind == .read ? .readOnly : .localMutation)
     }
@@ -67,15 +75,24 @@ struct ExecutionTool: AgentTool {
                 guard !description.isEmpty, description.utf8.count <= 1024 else { throw ArgumentError.invalid }
                 let workdir = try values["workdir"].map { _ in try string("workdir") } ?? "."
                 let directory = try await workspace.directory(filePath: workdir)
-                let timeout = try integer("timeoutMs", default: 10000, range: 100...30000)
+                let explicitMax = values["maxTimeoutMs"] != nil
+                let maxTimeout = try integer("maxTimeoutMs", default: defaultMaxTimeoutMs, range: 100...3_600_000)
+                let defaultTimeout = explicitMax ? maxTimeout : min(10_000, maxTimeout)
+                let timeout = try integer("timeoutMs", default: defaultTimeout, range: 100...maxTimeout)
                 try ShellInput.validate(command)
                 guard await authorizeMutation(invocation, description + "\n" + directory.path + "\n" + command) else {
                     let denied = ToolOutcome(kind: .denied, content: "Command execution was not approved; no command was dispatched.")
                     await onResult?(invocation, denied)
                     return denied
                 }
-                let result = try await ShellRuntime.shared.run(command: command, workspace: directory,
-                    timeout: Double(timeout) / 1000, beforeDispatch: {
+                let hostBridge = hostBridgeFactory?(invocation, directory)
+                let result = try await ShellRuntime.shared.run(
+                    command: command,
+                    workspace: directory,
+                    timeout: Double(timeout) / 1000,
+                    maxTimeout: Double(maxTimeout) / 1000,
+                    hostBridge: hostBridge,
+                    beforeDispatch: {
                     try await context.checkCancellation()
                     guard await canExecute() else { throw CancellationError() }
                 })

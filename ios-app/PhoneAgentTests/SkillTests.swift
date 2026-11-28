@@ -53,13 +53,14 @@ import ProviderCore
         XCTAssertEqual(try store.add(documents: ["SKILL.md": document]).id, first.id)
         let next = try store.add(documents: ["SKILL.md": document + "\nUpdated"])
         XCTAssertNotEqual(first.id, next.id); XCTAssertNotEqual(first.revision, next.revision)
+        let builtinIDs = Set(store.builtinPackages.map(\.id))
         try store.setEnabled(false, id: first.id)
-        XCTAssertEqual(store.enabledSnapshot.filter { ![SkillStore.builtinID, SkillStore.creatorID].contains($0.id) }.map(\.id), [next.id])
+        XCTAssertEqual(store.enabledSnapshot.filter { !builtinIDs.contains($0.id) }.map(\.id), [next.id])
         XCTAssertTrue(try SkillCatalog(store: store).load(named: first.name).contains("Updated"))
         let restored = SkillStore(directory: root, defaults: defaults)
         XCTAssertEqual(restored.packages, store.packages)
         try restored.remove(next.id); XCTAssertEqual(restored.packages.count, 1)
-        XCTAssertTrue(restored.enabledSnapshot.filter { ![SkillStore.builtinID, SkillStore.creatorID].contains($0.id) }.isEmpty)
+        XCTAssertTrue(restored.enabledSnapshot.filter { !builtinIDs.contains($0.id) }.isEmpty)
         XCTAssertTrue(try SkillCatalog(store: restored).load(named: first.name).contains("BODY_NOT_A_SUMMARY"))
     }
     func testDirectoryScanLoadsNewAndEditedSkillsByNameIncludingDisabledSkills() async throws {
@@ -381,6 +382,31 @@ import ProviderCore
         XCTAssertTrue(tools.last?.result.contains("NEW_SKILL_BODY") == true)
         XCTAssertTrue(tools.contains { $0.result.contains("BODY_NOT_A_SUMMARY") })
         XCTAssertTrue(tools.contains { $0.result.contains("REFERENCE_BODY") })
+    }
+    func testBundledLocalSkillsLoadDirectoryReferencesAndStayImmutable() throws {
+        let root = try directory(), folder = root.appendingPathComponent("personal-cli")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("references"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+        try Data(document.utf8).write(to: folder.appendingPathComponent("SKILL.md"))
+        try Data("REFERENCE_BODY".utf8).write(to: folder.appendingPathComponent("references/guide.md"))
+        try Data("print('ok')\n".utf8).write(to: folder.appendingPathComponent("scripts/cli.py"))
+        let store = SkillStore(inMemory: true, builtinDirectory: root)
+        let first = try XCTUnwrap(store.builtinPackages.first)
+        XCTAssertEqual(first.name, "Synthetic Guide")
+        XCTAssertEqual(first.documents["references/guide.md"], "REFERENCE_BODY")
+        XCTAssertNil(first.documents["scripts/cli.py"])
+        XCTAssertTrue(store.packages.isEmpty)
+        XCTAssertThrowsError(try store.remove(first.id))
+        let loaded = try SkillCatalog(store: store).load(named: first.name)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(loaded.utf8)) as? [String: Any])
+        XCTAssertEqual(object["directory"] as? String, folder.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("scripts/cli.py").path))
+        try Data((document + "\nRevised instructions").utf8).write(to: folder.appendingPathComponent("SKILL.md"))
+        let updated = try XCTUnwrap(store.builtinPackages.first)
+        XCTAssertEqual(first.id, updated.id)
+        XCTAssertNotEqual(first.revision, updated.revision)
+        try FileManager.default.removeItem(at: folder)
+        XCTAssertTrue(store.builtinPackages.isEmpty)
     }
 }
 

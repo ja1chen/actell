@@ -65,6 +65,7 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     @Published private(set) var packages: [SkillPackage] = []
     @Published private(set) var warning: String?
     let directory: URL?
+    private let builtinRoot: URL?
     private var locations: [UUID: URL] = [:]
     private var writable = true
     static let disabledIDsKey = "disabledSkillIDs"
@@ -74,9 +75,11 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     static var localDirectory: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("skills", isDirectory: true)
     }
-    init(directory: URL? = nil, inMemory: Bool = false, legacyDirectory: URL? = nil, defaults: UserDefaults? = .standard) {
+    init(directory: URL? = nil, inMemory: Bool = false, legacyDirectory: URL? = nil, defaults: UserDefaults? = .standard,
+         builtinDirectory: URL? = nil) {
         self.defaults = inMemory ? nil : defaults
         self.directory = inMemory ? nil : directory ?? Self.localDirectory
+        self.builtinRoot = builtinDirectory ?? Bundle.main.url(forResource: "BuiltinSkills", withExtension: nil)
         reloadDisabledIDs()
         guard let root = self.directory else { return }
         do {
@@ -95,11 +98,41 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     static let builtinID = UUID(uuidString: "8098422E-79C6-49BF-9205-E58F166F42D5")!
     static let creatorID = UUID(uuidString: "E6C42B35-1664-47CE-8595-1E368668267B")!
     var builtinPackages: [SkillPackage] {
-        [(Self.builtinID, "ios-operation"), (Self.creatorID, "skill-creator")].compactMap { id, folder in
-            guard let url = Bundle.main.url(forResource: "SKILL", withExtension: "md", subdirectory: "BuiltinSkills/\(folder)"),
-                  let text = try? String(contentsOf: url, encoding: .utf8),
-                  let checked = try? SkillPackage.make(documents: ["SKILL.md": text]) else { return nil }
-            return Self.identify(checked, id: id, enabled: true)
+        Self.loadBuiltinEntries(at: builtinRoot).map(\.package)
+    }
+    static func loadBuiltinEntries(at root: URL?) -> [(package: SkillPackage, directory: URL)] {
+        guard let root, let folders = try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+        let ordered = folders.sorted { lhs, rhs in
+            let rank: (String) -> Int = { name in
+                switch name {
+                case "ios-operation": return 0
+                case "skill-creator": return 1
+                default: return 2
+                }
+            }
+            let leftRank = rank(lhs.lastPathComponent), rightRank = rank(rhs.lastPathComponent)
+            if leftRank != rightRank { return leftRank < rightRank }
+            return lhs.lastPathComponent < rhs.lastPathComponent
+        }
+        return ordered.compactMap { folder in
+            guard let info = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  info.isDirectory == true, info.isSymbolicLink != true,
+                  let documents = try? readDocuments(folder),
+                  let checked = try? SkillPackage.make(documents: documents) else { return nil }
+            let id: UUID
+            switch folder.lastPathComponent {
+            case "ios-operation": id = builtinID
+            case "skill-creator": id = creatorID
+            default:
+                let hash = Array(SHA256.hash(data: Data(("builtin-skill/" + folder.lastPathComponent).utf8)).prefix(16))
+                let uuid = hash.withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) }
+                id = UUID(uuid: uuid)
+            }
+            return (Self.identify(checked, id: id, enabled: true), folder)
         }
     }
     var enabledSnapshot: [SkillPackage] {
@@ -108,9 +141,8 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     }
     func skill(named name: String) throws -> (package: SkillPackage, directory: URL?) {
         refresh()
-        if let builtin = builtinPackages.first(where: { $0.name == name }) {
-            let directory = Bundle.main.url(forResource: "SKILL", withExtension: "md", subdirectory: "BuiltinSkills/\(builtin.name)")?.deletingLastPathComponent()
-            return (builtin, directory)
+        if let builtin = Self.loadBuiltinEntries(at: builtinRoot).first(where: { $0.package.name == name }) {
+            return (builtin.package, builtin.directory)
         }
         let matches = packages.filter { $0.name == name }
         guard let package = matches.first(where: \.enabled) ?? matches.first else { throw AppError.invalid(String(localized: "Skill not found")) }
@@ -121,6 +153,7 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
         guard let directory, writable else { return }
         reloadDisabledIDs()
         do {
+            let reservedIDs = Set([Self.builtinID, Self.creatorID] + builtinPackages.map(\.id))
             let folders = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]).sorted { $0.lastPathComponent < $1.lastPathComponent }
             var next: [SkillPackage] = [], paths: [UUID: URL] = [:], invalid = false
             for folder in folders {
@@ -129,7 +162,7 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
                 do {
                     let checked = try SkillPackage.make(documents: Self.readDocuments(folder))
                     let id = Self.directoryID(folder.lastPathComponent)
-                    guard paths[id] == nil, ![Self.builtinID, Self.creatorID].contains(id) else { throw AppError.invalid(String(localized: "Skill content verification failed")) }
+                    guard paths[id] == nil, !reservedIDs.contains(id) else { throw AppError.invalid(String(localized: "Skill content verification failed")) }
                     next.append(Self.identify(checked, id: id, enabled: !disabledIDs.contains(id)))
                     paths[id] = folder
                 } catch { invalid = true }
@@ -231,7 +264,10 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     }
     func remove(_ id: UUID) throws {
         try requireWritable(); refresh()
-        guard ![Self.builtinID, Self.creatorID].contains(id) else { throw AppError.invalid(String(localized: "Built-in skills cannot be deleted")) }
+        guard ![Self.builtinID, Self.creatorID].contains(id),
+              !builtinPackages.contains(where: { $0.id == id }) else {
+            throw AppError.invalid(String(localized: "Built-in skills cannot be deleted"))
+        }
         if let folder = locations[id] { try FileManager.default.removeItem(at: folder) }
         setDisabled(false, id: id)
         packages.removeAll { $0.id == id }; locations[id] = nil

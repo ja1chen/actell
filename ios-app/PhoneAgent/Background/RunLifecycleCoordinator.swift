@@ -130,7 +130,8 @@ extension RunCheckpointStorage {
     private let inactivityTimeout: TimeInterval?
     private var lastActivity = Date()
     private var lease: (any RunBackgroundLease)?
-    private var activeToolBackgroundCapable = true
+    private var activeToolBackgroundCapabilities: [String: Bool] = [:]
+    private var activeToolBackgroundCapable: Bool { activeToolBackgroundCapabilities.values.allSatisfy { $0 } }
     private var watchdog: Task<Void, Never>?
     private var storageHealthy = true
     private var ownsRun = false
@@ -161,7 +162,7 @@ extension RunCheckpointStorage {
 
     func begin(identity: RunIdentity, generation: UUID, allowBackgroundStart: Bool = false) throws {
         guard foreground || allowBackgroundStart, storageHealthy, !ownsRun else { throw AppError.stopped }
-        activeToolBackgroundCapable = true
+        activeToolBackgroundCapabilities.removeAll()
         taskSubtitle = String(localized: "Preparing task")
         checkpoint = RunCheckpoint(runID: identity.runID, conversationID: identity.conversationID, generation: generation)
         try persist(); ownsRun = true; requestSegment(allowBackgroundStart: allowBackgroundStart)
@@ -254,7 +255,7 @@ extension RunCheckpointStorage {
     func prepare(_ tool: RunCheckpoint.Tool, generation: UUID, backgroundCapable: Bool) throws {
         try requireExecution(generation: generation, backgroundCapable: backgroundCapable)
         guard checkpoint?.tools.contains(where: { $0.callID == tool.callID }) == false else { throw AppError.stopped }
-        activeToolBackgroundCapable = backgroundCapable
+        activeToolBackgroundCapabilities[tool.callID] = backgroundCapable
         checkpoint?.tools.append(tool)
         try persistOrPause()
     }
@@ -265,7 +266,8 @@ extension RunCheckpointStorage {
         try persistOrPause() // Must succeed before the bridge is called.
     }
     func acknowledge(callID: String, generation: UUID, observation: Bool = false) throws {
-        try requireExecution(generation: generation, backgroundCapable: activeToolBackgroundCapable)
+        let capable = activeToolBackgroundCapabilities[callID] ?? activeToolBackgroundCapable
+        try requireExecution(generation: generation, backgroundCapable: capable)
         guard let index = checkpoint?.tools.firstIndex(where: { $0.callID == callID }), checkpoint?.tools[index].delivery == .dispatching else { throw AppError.stopped }
         checkpoint?.tools[index].delivery = observation ? .observedResult : .acknowledged
         if observation, let tools = checkpoint?.tools {
@@ -273,7 +275,8 @@ extension RunCheckpointStorage {
             // not that the intended UI effect has been verified as successful.
             for i in tools.indices where tools[i].delivery == .acknowledged { checkpoint?.tools[i].delivery = .observedResult }
         }
-        checkpoint?.lastConfirmedStep = callID; activeToolBackgroundCapable = true
+        checkpoint?.lastConfirmedStep = callID
+        activeToolBackgroundCapabilities.removeValue(forKey: callID)
         try persistOrPause()
         activity(generation: generation, milestone: "tool:" + callID)
     }
@@ -292,7 +295,7 @@ extension RunCheckpointStorage {
         // Unknown delivery belongs to this call, not the Agent's entire run.
         // Persist it for recovery/no replay, then let the model observe/react.
         if wasWaiting { checkpoint?.pendingApproval = nil; checkpoint?.phase = .running }
-        activeToolBackgroundCapable = true
+        activeToolBackgroundCapabilities.removeValue(forKey: callID)
         saveOrPause()
         if wasWaiting, checkpoint?.phase == .running { backgroundStatus = String(localized: "Permission was not granted. Keep the app open to continue.") }
     }
@@ -352,6 +355,7 @@ extension RunCheckpointStorage {
             for i in tools.indices where tools[i].delivery == .dispatching { checkpoint?.tools[i].delivery = .outcomeUnknown }
         }
         checkpoint?.phase = phase; checkpoint?.message = message
+        activeToolBackgroundCapabilities.removeAll()
         watchdog?.cancel(); watchdog = nil
         backgroundStatus = message
         try? persist()

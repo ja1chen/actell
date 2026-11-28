@@ -3,6 +3,7 @@ import SwiftUI
 import Combine
 import AgentKit
 import ProviderCore
+import CommandKit
 
 struct AgentRunServices {
     let provider: any ModelProvider
@@ -725,15 +726,50 @@ struct AgentRunServices {
         if supportsTools {
             do {
                 let workspace = try FileWorkspace(root: sessions.workspaceDirectory(conversationID))
-                tools += ExecutionTool.Kind.allCases.map { kind in
-                    ExecutionTool(kind: kind, workspace: workspace, canExecute: { [weak self] in
+                let fallbackModel = selectedProvider.configuration.defaultModel ?? runSettings.model
+                let allowDeviceCommands = deviceAvailable
+                let hostFactory: @Sendable (ToolInvocation, URL) -> (any CommandHostBridge)? = { [weak self] call, directory in
+                    let device: DeviceCommandAdapter? = allowDeviceCommands ? DeviceCommandAdapter(
+                        coordinator: action,
+                        workspaceRoot: directory,
+                        parentCallID: call.callID,
+                        onActionFinished: { [weak self] childID in
+                            try await self?.finishNestedDeviceAction(childID, generation: token)
+                        }
+                    ) : nil
+                    let model = ModelCommandAdapter(
+                        provider: selectedProvider,
+                        fallbackModel: fallbackModel,
+                        workspaceRoot: directory,
+                        canExecute: { [weak self] in
+                            guard let self else { return false }
+                            return await self.canReadSkill(identity: identity, generation: token)
+                        },
+                        onUsage: { [weak self] usage in
+                            await self?.recordNestedModelUsage(usage, generation: token)
+                        }
+                    )
+                    return CommandHostRouter(device: device, model: model, canExecute: { [weak self] in
                         guard let self else { return false }
                         return await self.canReadSkill(identity: identity, generation: token)
-                    }, authorizeMutation: { [weak self] call, detail in
-                        await self?.authorizeExecutionMutation(call, detail: detail, generation: token) ?? false
-                    }, onResult: { [weak self] call, result in
-                        await self?.finishExecutionTool(call, result: result, generation: token)
                     })
+                }
+                tools += ExecutionTool.Kind.allCases.map { kind in
+                    ExecutionTool(
+                        kind: kind,
+                        workspace: workspace,
+                        canExecute: { [weak self] in
+                            guard let self else { return false }
+                            return await self.canReadSkill(identity: identity, generation: token)
+                        },
+                        authorizeMutation: { [weak self] call, detail in
+                            await self?.authorizeExecutionMutation(call, detail: detail, generation: token) ?? false
+                        },
+                        hostBridgeFactory: kind == .bash ? hostFactory : nil,
+                        onResult: { [weak self] call, result in
+                            await self?.finishExecutionTool(call, result: result, generation: token)
+                        }
+                    )
                 }
             } catch {
                 runNotices.append(String(localized: "Conversation files could not be opened. You can still chat and use other available tools. Check available storage and start a new task to retry file tools."))
@@ -933,22 +969,41 @@ struct AgentRunServices {
         }
         approvalTimeout?.cancel(); approvalTimeout = nil
         if !approved {
-            sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .denied, result: String(localized: "You denied this action. It was not sent. The turn ended and will not retry automatically."), identity: identity)
+            if !Self.isNestedCommandCall(request.callID) {
+                sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .denied, result: String(localized: "You denied this action. It was not sent. The turn ended and will not retry automatically."), identity: identity)
+            }
             // Denial is a distinct terminal outcome. Shared cancellation only
             // drains resources and releases the pending approval exactly once.
             cancelRun(message: String(localized: "This action was denied. The turn ended without sending it."), phase: .blocked, publishNotice: false)
             return
         }
-        sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .approved, identity: identity)
+        if !Self.isNestedCommandCall(request.callID) {
+            sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .approved, identity: identity)
+        }
         approvalContinuation = nil; approval = nil
         status = String(localized: "One action approved. Waiting for the device response.")
         mutate { $0.phase = .running }
         publishActivity(.approved, tool: request.tool)
         continuation.resume(returning: true)
     }
+    private static func isNestedCommandCall(_ callID: String?) -> Bool {
+        callID?.hasPrefix(DeviceCommandAdapter.nestedCallPrefix) == true
+    }
+    private func finishNestedDeviceAction(_ childCallID: String, generation token: UUID) throws {
+        guard generation == token, running, let identity = runIdentity else { throw AppError.stopped }
+        try approvalRecords.finish(callID: childCallID, run: identity)
+        if activeActionCallID == childCallID { activeActionCallID = nil; publishActivity(.working) }
+    }
+    private func recordNestedModelUsage(_ usage: ModelUsage, generation token: UUID) {
+        guard generation == token, running else { return }
+        mutate { record in
+            if let total = usage.totalTokens { record.reportedTokens += max(0, total) }
+        }
+    }
     private func authorizeTool(_ request: Approval, generation token: UUID) async -> Bool {
         guard generation == token, running, (foreground || lifecycle.hasLease), approvalContinuation == nil,
               protectedDataAvailable, let identity = runIdentity else { return false }
+        let nested = Self.isNestedCommandCall(request.callID)
         let decision = await toolAuthorizationPolicy.evaluate(request)
         guard !Task.isCancelled, generation == token, running, sessions.accepts(identity),
               protectedDataAvailable, (foreground || lifecycle.hasLease), approvalContinuation == nil else { return false }
@@ -964,8 +1019,10 @@ struct AgentRunServices {
                 cancelRun(message: String(localized: "This action was denied. The turn ended without sending it."), phase: .blocked)
                 return false
             }
-            sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool,
-                                state: .approved, detail: String(localized: "Automatically authorized"), identity: identity)
+            if !nested {
+                sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool,
+                                    state: .approved, detail: String(localized: "Automatically authorized"), identity: identity)
+            }
             usbDiagnostics.record("tool.authorized source=policy tool=\(request.tool)")
             activeActionCallID = request.callID
             return true
@@ -978,7 +1035,9 @@ struct AgentRunServices {
             stop(message: String(localized: "The approval record could not be saved safely. This action was not authorized."), interrupted: true)
             return false
         }
-        sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .awaitingApproval, detail: request.detail, identity: identity)
+        if !nested {
+            sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .awaitingApproval, detail: request.detail, identity: identity)
+        }
         status = String(localized: "Waiting for approval of one action"); mutate { $0.phase = .awaitingApproval; $0.log(String(localized: "Waiting for approval of \(request.tool)")) }
         let approved: Bool = await withCheckedContinuation { continuation in
             approvalContinuation = continuation; approval = request; activeActionCallID = request.callID
@@ -1049,7 +1108,9 @@ struct AgentRunServices {
         }
         publishActivity(.executing, tool: name)
         status = String(localized: "Sending the approved action")
-        sessions.updateTool(callID: callID, name: name, state: .executing, identity: identity)
+        if !Self.isNestedCommandCall(callID) {
+            sessions.updateTool(callID: callID, name: name, state: .executing, identity: identity)
+        }
     }
     private func record(_ text: String, generation token: UUID) { guard generation == token, running else { return }; status = text; log(text) }
     private func observe(_ event: AgentRuntimeEvent, generation token: UUID) {

@@ -1,4 +1,5 @@
 research/
+/local/
 .build/
 device-backups/
 __pycache__/

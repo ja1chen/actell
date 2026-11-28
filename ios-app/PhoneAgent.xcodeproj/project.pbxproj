@@ -50,6 +50,7 @@
 		2FE0D3C3E917DA54004428CF /* PhoneAgent/Remote/RemoteConnectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715A60DF0B72F2A503CF508A /* PhoneAgent/Remote/RemoteConnectionStore.swift */; };
 		313D0B5478E0CEDBFA9E9B71 /* PhoneAgent/Storage/SessionStorageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6979B9BDC5B271C00CE2CAB /* PhoneAgent/Storage/SessionStorageLayout.swift */; };
 		3226F254C94F2E664262ED69 /* PhoneAgent/Security/SecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E758FF42CDB29F962E4FC8 /* PhoneAgent/Security/SecretStore.swift */; };
+		33FA7037205E08CCBE6D29B2 /* PhoneAgent/Agent/ModelCommandAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3175B384A519ECBA7136AF /* PhoneAgent/Agent/ModelCommandAdapter.swift */; };
 		342629EF2F5F581D82BB84FE /* PhoneAgent/Models/ScreenInformationMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97B1189E1FC6D30FB8D48BD2 /* PhoneAgent/Models/ScreenInformationMode.swift */; };
 		34BA5EFE97541AC5036697EA /* Shared/Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8EC61FEADD2004C905EE02FB /* Shared/Localizable.xcstrings */; };
 		34FEBE102332829F2B681601 /* PhoneAgent/Remote/RemoteGeneratedIdentityProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0511A0341109E8A6DE44FFC6 /* PhoneAgent/Remote/RemoteGeneratedIdentityProvider.swift */; };
@@ -58,6 +59,7 @@
 		37AA04538454C101C784EC55 /* PhoneAgent/Remote/SimpleLANPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5820741CA3B5FB1F1AE4FF21 /* PhoneAgent/Remote/SimpleLANPairing.swift */; };
 		392A7246A1AD9C7C9BE97EBC /* ProviderCore in Frameworks */ = {isa = PBXBuildFile; productRef = 451A1151881C17348BDD7554 /* ProviderCore */; };
 		3A63C56C1146913C500545F7 /* PhoneAgent/Agent/AgentViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F8355D89D025B99C0374C30 /* PhoneAgent/Agent/AgentViewModel.swift */; };
+		3A9320AD7884F10DF7ACA538 /* PhoneAgentTests/ActellCommandBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D96CEDD702E5328EBB23ED9 /* PhoneAgentTests/ActellCommandBridgeTests.swift */; };
 		3AD20CBF83401B59E7F1E9AA /* ProviderCore in Frameworks */ = {isa = PBXBuildFile; productRef = 561A7369D015E7F08943BF6A /* ProviderCore */; };
 		3C670A09FB3C6045BF8B3513 /* PhoneAgent/DeviceControl/TouchVerificationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B701F3EBB83D18B3FBB67F8 /* PhoneAgent/DeviceControl/TouchVerificationView.swift */; };
 		3C7863C3BE3BC26C6D7B0B9F /* ../coredevice/swift/Sources/CoreDeviceBackend/NCMDiagnosticClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51CF1F1216BF1AA132809D97 /* ../coredevice/swift/Sources/CoreDeviceBackend/NCMDiagnosticClient.swift */; };
@@ -87,6 +89,7 @@
 		5AFB552439100BEC6844D14E /* PhoneAgent/Intents/AgentIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46392B23BB33E231D7F24120 /* PhoneAgent/Intents/AgentIntents.swift */; };
 		5BA43531FF54F5AD68EE8380 /* PhoneAgent/SessionCommands/PhoneAgentRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 697DE2CF47AB3F1D0B5C2B97 /* PhoneAgent/SessionCommands/PhoneAgentRuntime.swift */; };
 		5C002E69838A232F5E06C0BB /* PhoneAgent/Status/StatusPiPController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95168A03D4952BC1BBCD531D /* PhoneAgent/Status/StatusPiPController.swift */; };
+		5E064C60C3F4AC3FC2F5111C /* PhoneAgent/DeviceControl/DeviceCommandAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5816A12C6A9C23F74314FC /* PhoneAgent/DeviceControl/DeviceCommandAdapter.swift */; };
 		5F74A67C311B57D8F98D2B6D /* PhoneAgentUITests/ComposerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81EA463BCA3E05B03C8B4BE /* PhoneAgentUITests/ComposerUITests.swift */; };
 		5FF4FA6A606C6EE029D4C35F /* ../coredevice/swift/Sources/CoreDeviceBackend/NativeAccessibilityDiagnostic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07A61C6E1916A1295EF90380 /* ../coredevice/swift/Sources/CoreDeviceBackend/NativeAccessibilityDiagnostic.swift */; };
 		61457B8C94070F4DC8E7FB11 /* RemoteTests/UI/MuseConnectionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CBD9D6052EFA382604B32CF /* RemoteTests/UI/MuseConnectionUITests.swift */; };
@@ -148,7 +151,6 @@
 		A5A7B647C4FACF530F93079A /* PhoneAgent/Muse/MuseCompanionProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6ECFA33A64F6A4826DFCFD0 /* PhoneAgent/Muse/MuseCompanionProtocol.swift */; };
 		A5AF4AA237E9DA76B1249F30 /* ProviderCore in Frameworks */ = {isa = PBXBuildFile; productRef = 19602DF81FA5D6D3F34C34EB /* ProviderCore */; };
 		A81FF7111C0351E33E9521FB /* PhoneAgentLiveActivity/InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 235DE9329EFC0F61D0A4C69E /* PhoneAgentLiveActivity/InfoPlist.xcstrings */; };
-		A8F0009E4D4DAD401FC52F84 /* PhoneAgent/BuiltinSkills in Resources */ = {isa = PBXBuildFile; fileRef = B785A75BEA778B01850658C2 /* PhoneAgent/BuiltinSkills */; };
 		A9A3CE156DD49E33A8DA0BDE /* PhoneAgent/Resources/curl-ca-bundle.pem in Resources */ = {isa = PBXBuildFile; fileRef = 6B5ED6621F8A73CEA662FF5A /* PhoneAgent/Resources/curl-ca-bundle.pem */; };
 		AA953DE31549635C6D0158D9 /* PhoneAgentTests/ProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C99D3DF710BAAB15E0A62485 /* PhoneAgentTests/ProtocolTests.swift */; };
 		ABA1AC90CD64924D3C5BAA9E /* X509 in Frameworks */ = {isa = PBXBuildFile; productRef = 9DF811F39B51D3F4F0CFE4F6 /* X509 */; };
@@ -157,6 +159,7 @@
 		AF1DFEF4EFDB70FC6B7D7786 /* PhoneAgentTests/AttachmentSendingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871F830C55A3C2AE85A4C6A5 /* PhoneAgentTests/AttachmentSendingTests.swift */; };
 		AF6824C98740777D4BBB749A /* TestSupport/CoreDeviceConnectionFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E206F01BD7B9C2BCDFFD981 /* TestSupport/CoreDeviceConnectionFixtures.swift */; };
 		B173B9E6E511EBDE26070B44 /* PhoneAgent/Intents/AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E79F83FE26E107C32F48C1A9 /* PhoneAgent/Intents/AppShortcuts.xcstrings */; };
+		B26C587C63340F1FB4534EDD /* PhoneAgent/Agent/CommandHostRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B152A759C532E991BD6F83 /* PhoneAgent/Agent/CommandHostRouter.swift */; };
 		B341AAE67B4BA13DD22F151B /* OpenAIAdapter in Frameworks */ = {isa = PBXBuildFile; productRef = 2465AE6A128E3EDD1C96DA59 /* OpenAIAdapter */; };
 		B3E158AED091B7EFB90F8D04 /* PhoneAgent/App/ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DD673ECAEA8CEF5BAFB61D1 /* PhoneAgent/App/ContentView.swift */; };
 		B9B3005B83ACCCA3218B4A62 /* ../coredevice/swift/Sources/CoreDeviceBackend/RemotePairingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD56FEC79310E533A0BABC94 /* ../coredevice/swift/Sources/CoreDeviceBackend/RemotePairingSession.swift */; };
@@ -308,6 +311,7 @@
 		2ADB30AB177DC8744E9231FD /* PhoneAgent/App/SkillsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/SkillsView.swift; sourceTree = SOURCE_ROOT; };
 		2BA8AB2BDBE780B93CF486E8 /* PhoneAgent/Agent/JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Agent/JSONValue.swift; sourceTree = SOURCE_ROOT; };
 		2CA330627C0811D168375C0D /* PhoneAgent/Background/BackgroundExecutionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Background/BackgroundExecutionCoordinator.swift; sourceTree = SOURCE_ROOT; };
+		2D96CEDD702E5328EBB23ED9 /* PhoneAgentTests/ActellCommandBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgentTests/ActellCommandBridgeTests.swift; sourceTree = SOURCE_ROOT; };
 		2E0CEBE8CD4DF4992FF9AB90 /* RemoteTests/MuseDiagnosticsLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTests/MuseDiagnosticsLogTests.swift; sourceTree = SOURCE_ROOT; };
 		2E2F2E3FD3A91908F440DD7F /* PhoneAgentTests/DeviceControlRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgentTests/DeviceControlRouteTests.swift; sourceTree = SOURCE_ROOT; };
 		2F6185FC9B249E75B492A43A /* PhoneAgent/Storage/AttachmentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Storage/AttachmentStore.swift; sourceTree = SOURCE_ROOT; };
@@ -342,6 +346,7 @@
 		5820741CA3B5FB1F1AE4FF21 /* PhoneAgent/Remote/SimpleLANPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Remote/SimpleLANPairing.swift; sourceTree = SOURCE_ROOT; };
 		5839F9DC3CBED5F0E7963280 /* ../coredevice/swift/Sources/CoreDeviceBackend/NetworkInterfaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../coredevice/swift/Sources/CoreDeviceBackend/NetworkInterfaces.swift"; sourceTree = SOURCE_ROOT; };
 		5A5CDCB4DCC011190B0C4EC1 /* RemoteTests/RemoteConnectionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTests/RemoteConnectionStoreTests.swift; sourceTree = SOURCE_ROOT; };
+		5B3175B384A519ECBA7136AF /* PhoneAgent/Agent/ModelCommandAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Agent/ModelCommandAdapter.swift; sourceTree = SOURCE_ROOT; };
 		5C881FC710C45193DBE50ECD /* PhoneAgent/Status/AgentStatusSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Status/AgentStatusSnapshot.swift; sourceTree = SOURCE_ROOT; };
 		5E206F01BD7B9C2BCDFFD981 /* TestSupport/CoreDeviceConnectionFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport/CoreDeviceConnectionFixtures.swift; sourceTree = SOURCE_ROOT; };
 		5FCCE986390CD4DB06BA57AF /* Shared/AgentActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AgentActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
@@ -359,6 +364,7 @@
 		6B701F3EBB83D18B3FBB67F8 /* PhoneAgent/DeviceControl/TouchVerificationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/DeviceControl/TouchVerificationView.swift; sourceTree = SOURCE_ROOT; };
 		6BA5A915E5D4E446BFF4B272 /* PhoneAgent/App/AttachmentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/AttachmentPicker.swift; sourceTree = SOURCE_ROOT; };
 		6C14B768916F66142986701D /* PhoneAgent/App/ChatGPTLoopbackProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/ChatGPTLoopbackProbe.swift; sourceTree = SOURCE_ROOT; };
+		6D5816A12C6A9C23F74314FC /* PhoneAgent/DeviceControl/DeviceCommandAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/DeviceControl/DeviceCommandAdapter.swift; sourceTree = SOURCE_ROOT; };
 		6D5D9004797377E10C60545A /* Licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Licenses; sourceTree = SOURCE_ROOT; };
 		6DD673ECAEA8CEF5BAFB61D1 /* PhoneAgent/App/ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/ContentView.swift; sourceTree = SOURCE_ROOT; };
 		6EB6998433AD8BA9E2C8B62B /* PhoneAgent/DeviceControl/DeviceControlRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/DeviceControl/DeviceControlRoute.swift; sourceTree = SOURCE_ROOT; };
@@ -394,6 +400,7 @@
 		97B1189E1FC6D30FB8D48BD2 /* PhoneAgent/Models/ScreenInformationMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Models/ScreenInformationMode.swift; sourceTree = SOURCE_ROOT; };
 		984D98C7222C096760657D9F /* PhoneAgentTests/LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgentTests/LocalizationTests.swift; sourceTree = SOURCE_ROOT; };
 		98BD7F8A1F6FD1634A770BED /* RemoteTests/RemoteToolRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTests/RemoteToolRuntimeTests.swift; sourceTree = SOURCE_ROOT; };
+		99B152A759C532E991BD6F83 /* PhoneAgent/Agent/CommandHostRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Agent/CommandHostRouter.swift; sourceTree = SOURCE_ROOT; };
 		9AA48F29E05F6F94814EA938 /* PhoneAgent/AgentUI/Components/TerminalToolDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/AgentUI/Components/TerminalToolDetail.swift; sourceTree = SOURCE_ROOT; };
 		9C1886A0EB3DF52AF67F3639 /* PhoneAgent/Agent/FileWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Agent/FileWorkspace.swift; sourceTree = SOURCE_ROOT; };
 		9C5E290536118A1A8AD380B6 /* PhoneAgent/Security/ChatGPTOAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Security/ChatGPTOAuth.swift; sourceTree = SOURCE_ROOT; };
@@ -529,6 +536,7 @@
 		01C9D5910E626DA35A0A8FDF /* PhoneAgentTests */ = {
 			isa = PBXGroup;
 			children = (
+				2D96CEDD702E5328EBB23ED9 /* PhoneAgentTests/ActellCommandBridgeTests.swift */,
 				A1F1BCC0529BD33F81EFBF56 /* PhoneAgentTests/AgentKitTestSupport.swift */,
 				B1C6BD4ADEB0BB2BDF4A6D91 /* PhoneAgentTests/AgentPresentationTests.swift */,
 				78CF90C322EED0E28D7E1FE2 /* PhoneAgentTests/AgentSessionPersistenceTests.swift */,
@@ -582,10 +590,12 @@
 				8F8355D89D025B99C0374C30 /* PhoneAgent/Agent/AgentViewModel.swift */,
 				79D4AFD111A9DA3C5D12AA90 /* PhoneAgent/Agent/ChatGPTOAuthUIFixture.swift */,
 				0F303570220186ABBEE0416B /* PhoneAgent/Agent/ChatGPTSubscriptionProvider.swift */,
+				99B152A759C532E991BD6F83 /* PhoneAgent/Agent/CommandHostRouter.swift */,
 				BBB418CC025ECF7C8F6F4777 /* PhoneAgent/Agent/DeviceTools.swift */,
 				97888E6F9F38A1FBBC28A0CD /* PhoneAgent/Agent/ExecutionTools.swift */,
 				9C1886A0EB3DF52AF67F3639 /* PhoneAgent/Agent/FileWorkspace.swift */,
 				2BA8AB2BDBE780B93CF486E8 /* PhoneAgent/Agent/JSONValue.swift */,
+				5B3175B384A519ECBA7136AF /* PhoneAgent/Agent/ModelCommandAdapter.swift */,
 				EAB7DF5E0D294A2A76FFBEB0 /* PhoneAgent/Agent/ModelDiscovery.swift */,
 				7E2EAB228B39FB0619356940 /* PhoneAgent/Agent/Providers.swift */,
 				326622C6F6D02D32304C8132 /* PhoneAgent/Agent/ReadableReasoning.swift */,
@@ -630,6 +640,7 @@
 				6F5DD672AC05B7F6121EB643 /* PhoneAgent/Bridge/USBDeviceBridge.swift */,
 				65ADAE7D14530FA596D06473 /* PhoneAgent/Capture/LatestScreenFrame.swift */,
 				48810717F46E52DC7AC2E6AD /* PhoneAgent/Capture/ScreenCaptureController.swift */,
+				6D5816A12C6A9C23F74314FC /* PhoneAgent/DeviceControl/DeviceCommandAdapter.swift */,
 				EDC1B3B212C203035864B3A3 /* PhoneAgent/DeviceControl/DeviceConnectionSection.swift */,
 				2831F0813C02E9ABD847721E /* PhoneAgent/DeviceControl/DeviceControlCoordinator.swift */,
 				6EB6998433AD8BA9E2C8B62B /* PhoneAgent/DeviceControl/DeviceControlRoute.swift */,
@@ -903,6 +914,7 @@
 				6BD257A8C37F8066C1D2497E /* Sources */,
 				2C7D5B2F99EC01905016A62F /* Frameworks */,
 				7ECA44F4398600971FDA4FB0 /* Resources */,
+				A8F0009E4D4DAD401FC52F84 /* Bundle built-in and local skills */,
 				24377AF6D807F39711643333 /* Package Python runtime */,
 				EF99470B232DF15AED82786B /* Embed App Extensions */,
 			);
@@ -1007,7 +1019,6 @@
 				A9A3CE156DD49E33A8DA0BDE /* PhoneAgent/Resources/curl-ca-bundle.pem in Resources */,
 				4386617EEE08D02845935959 /* PhoneAgent/PrivacyInfo.xcprivacy in Resources */,
 				C749221ACE2CA5306A5A08DF /* Licenses in Resources */,
-				A8F0009E4D4DAD401FC52F84 /* PhoneAgent/BuiltinSkills in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1050,6 +1061,22 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "case \"$PLATFORM_NAME\" in\n iphoneos) mode=device ;;\n iphonesimulator) mode=simulator ;;\n *) exit 1 ;;\nesac\nbash \"$SRCROOT/../tools/build_coredevice_rust.sh\" \"$mode\"\n";
+		};
+		A8F0009E4D4DAD401FC52F84 /* Bundle built-in and local skills */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle built-in and local skills";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltinSkills",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/usr/bin/python3 \"$SRCROOT/scripts/bundle_skills.py\" --builtin \"$SRCROOT/PhoneAgent/BuiltinSkills\" --local \"$SRCROOT/../local/skills\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BuiltinSkills\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1110,10 +1137,12 @@
 				3A63C56C1146913C500545F7 /* PhoneAgent/Agent/AgentViewModel.swift in Sources */,
 				7211BB46E13FD0EBB0756D40 /* PhoneAgent/Agent/ChatGPTOAuthUIFixture.swift in Sources */,
 				0F7E83AEF266B516C6ABC066 /* PhoneAgent/Agent/ChatGPTSubscriptionProvider.swift in Sources */,
+				B26C587C63340F1FB4534EDD /* PhoneAgent/Agent/CommandHostRouter.swift in Sources */,
 				52280C3606C0FFD5808D35F4 /* PhoneAgent/Agent/DeviceTools.swift in Sources */,
 				F90F769B0F38EB38FA57D163 /* PhoneAgent/Agent/ExecutionTools.swift in Sources */,
 				7A792282BD9C497872449BB1 /* PhoneAgent/Agent/FileWorkspace.swift in Sources */,
 				4782710078740DFD7389EB72 /* PhoneAgent/Agent/JSONValue.swift in Sources */,
+				33FA7037205E08CCBE6D29B2 /* PhoneAgent/Agent/ModelCommandAdapter.swift in Sources */,
 				941E05D1105851A9D81EAB45 /* PhoneAgent/Agent/ModelDiscovery.swift in Sources */,
 				24E51D2756DC80C699CA1922 /* PhoneAgent/Agent/Providers.swift in Sources */,
 				768AA1B38A1F736840EEDFD8 /* PhoneAgent/Agent/ReadableReasoning.swift in Sources */,
@@ -1158,6 +1187,7 @@
 				77FFF36C9C8E4BED788D219D /* PhoneAgent/Bridge/USBDeviceBridge.swift in Sources */,
 				072420709841F477E6AAB45C /* PhoneAgent/Capture/LatestScreenFrame.swift in Sources */,
 				F8267BE8A757F0DF81C4888F /* PhoneAgent/Capture/ScreenCaptureController.swift in Sources */,
+				5E064C60C3F4AC3FC2F5111C /* PhoneAgent/DeviceControl/DeviceCommandAdapter.swift in Sources */,
 				F40944415C9BF340F4000D8B /* PhoneAgent/DeviceControl/DeviceConnectionSection.swift in Sources */,
 				5287635A0B9D4A2790FEB395 /* PhoneAgent/DeviceControl/DeviceControlCoordinator.swift in Sources */,
 				C1CD3DB3939208ECC19F302E /* PhoneAgent/DeviceControl/DeviceControlRoute.swift in Sources */,
@@ -1231,6 +1261,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3A9320AD7884F10DF7ACA538 /* PhoneAgentTests/ActellCommandBridgeTests.swift in Sources */,
 				78BB7103135348E209AF245F /* PhoneAgentTests/AgentKitTestSupport.swift in Sources */,
 				EED32CB403AAFD20E1DA950B /* PhoneAgentTests/AgentPresentationTests.swift in Sources */,
 				C9FF1265311A81EAC333399D /* PhoneAgentTests/AgentSessionPersistenceTests.swift in Sources */,
@@ -1353,6 +1384,7 @@
 					"-framework",
 					SystemConfiguration,
 					"-Wl,-u,_actell_python_main",
+					"-Wl,-u,_actell_tool_main",
 					"-Wl,-export_dynamic",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ACTELL_BUNDLE_ID_PREFIX)";
@@ -1570,6 +1602,7 @@
 					"-framework",
 					SystemConfiguration,
 					"-Wl,-u,_actell_python_main",
+					"-Wl,-u,_actell_tool_main",
 					"-Wl,-export_dynamic",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ACTELL_BUNDLE_ID_PREFIX)";

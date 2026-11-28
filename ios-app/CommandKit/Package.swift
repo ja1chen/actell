@@ -16,7 +16,7 @@ let package = Package(
         .binaryTarget(name: "openssl", url: "https://github.com/holzschu/openssl-apple/releases/download/v1.1.1w/openssl-dynamic.xcframework.zip", checksum: "329e8317cf9bee8e138da5d032330a7a1bd2473cf44c9c083cb2f0636abb8b80"),
         .target(name: "CPythonBridge", dependencies: ["Python"], publicHeadersPath: "include"),
         .target(name: "CCommandBridge", dependencies: ["ios_system", "files", "text", "shell", "curl_ios", "libssh2", "openssl", "CPythonBridge"], publicHeadersPath: "include"),
-        .target(name: "CommandKit", dependencies: ["CCommandBridge"]),
+        .target(name: "CommandKit", dependencies: ["CCommandBridge", "CPythonBridge"]),
         .testTarget(name: "CommandKitTests", dependencies: ["CommandKit"])
     ]
 )

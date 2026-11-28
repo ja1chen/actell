@@ -141,7 +141,8 @@ actor ActionCoordinator {
         self.screenInformationMode = screenInformationMode
         self.diagnostics = diagnostics
     }
-    func execute(name: String, parameters p: [String: Any], callID: String) async throws -> ToolOutcome {
+    func execute(name: String, parameters p: [String: Any], callID: String,
+                 observationModeOverride: ScreenInformationMode? = nil) async throws -> ToolOutcome {
         try checkActive()
         let isInput = ["tap", "drag", "home", "launch_app", "type_text"].contains(name)
         if isInput {
@@ -157,7 +158,12 @@ actor ActionCoordinator {
         try await lifecycle?.prepare(descriptor, generation: generation, backgroundCapable: backgroundCapable)
         switch name {
         case "screenshot":
-            let mode = try observationMode(parameters: p)
+            let mode: ScreenInformationMode
+            if let override = observationModeOverride, override != .automatic, !remoteCallInFlight {
+                mode = override
+            } else {
+                mode = try observationMode(parameters: p)
+            }
             image = nil; accessibilityInput = nil
             try await lifecycle?.dispatch(callID: callID, generation: generation, backgroundCapable: backgroundCapable)
             var metadata: [String: Any] = [:]
@@ -188,6 +194,9 @@ actor ActionCoordinator {
                 try checkActive()
                 let observation = try await readAccessibility()
                 metadata["accessibility"] = observation
+                if let image, observation["status"] as? String == "available" {
+                    metadata["accessibility_mapping"] = try await accessibilityPixelMapping(image)
+                }
                 if !mode.includesScreenshot {
                     metadata["input_coordinates"] = observation["status"] as? String == "available"
                         ? try await prepareAccessibilityInput() : ["status": "unavailable", "reason": "accessibility_unavailable"]
@@ -410,6 +419,28 @@ actor ActionCoordinator {
             diagnostics?.record("input.accessibility.geometryUnavailable")
             // AX text is still useful when input preparation fails. Leave the
             // next observation or action to the model; never capture or retry.
+            return ["status": "unavailable", "reason": "geometry_unavailable"]
+        }
+    }
+    private func accessibilityPixelMapping(_ frame: FrameImage) async throws -> [String: Any] {
+        guard let token = frame.remoteGeometryToken else {
+            return ["status": "unavailable", "reason": "geometry_unavailable"]
+        }
+        do {
+            let snapshot = try await bridge.inputDisplaySnapshot()
+            try checkActive()
+            guard let bounds = snapshot.logicalBounds,
+                  snapshot.token == token,
+                  [bounds.x, bounds.y, bounds.width, bounds.height].allSatisfy(\.isFinite),
+                  bounds.width > 0, bounds.height > 0, frame.width > 1, frame.height > 1 else {
+                return ["status": "unavailable", "reason": "geometry_mismatch"]
+            }
+            try await bridge.validateRemoteObservation(frame)
+            try checkActive()
+            return ["status": "available", "pixelWidth": frame.width, "pixelHeight": frame.height,
+                    "logicalBounds": ["x": bounds.x, "y": bounds.y, "width": bounds.width, "height": bounds.height]]
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? AppError) == .stopped { throw error }
             return ["status": "unavailable", "reason": "geometry_unavailable"]
         }
     }

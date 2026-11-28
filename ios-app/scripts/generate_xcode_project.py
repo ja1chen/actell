@@ -222,7 +222,6 @@ def generate():
             resources.append(add("LicensesBuild", "PBXBuildFile", fileRef=ref))
             ref = add("BuiltinSkills", "PBXFileReference", lastKnownFileType="folder", path="PhoneAgent/BuiltinSkills", sourceTree="SOURCE_ROOT")
             children.append(ref)
-            resources.append(add("BuiltinSkillsBuild", "PBXBuildFile", fileRef=ref))
         group = add(name + "Group", "PBXGroup", name="UI" if name == "RemoteUITests" else name,
                     children=children, sourceTree="<group>")
         if name == "RemoteUITests":
@@ -270,13 +269,17 @@ def generate():
                             INFOPLIST_KEY_UILaunchScreen_Generation="YES")
             settings.update(ARCHS="arm64", ENABLE_USER_SCRIPT_SANDBOXING="NO",
                             HEADER_SEARCH_PATHS=["$(inherited)", "$(SRCROOT)/../coredevice/swift/Sources/CCoreDeviceBackend/include"],
-                            OTHER_LDFLAGS=["$(inherited)", "-lcoredevice_backend", "-framework", "Security", "-framework", "SystemConfiguration", "-Wl,-u,_actell_python_main", "-Wl,-export_dynamic"],
+                            OTHER_LDFLAGS=["$(inherited)", "-lcoredevice_backend", "-framework", "Security", "-framework", "SystemConfiguration", "-Wl,-u,_actell_python_main", "-Wl,-u,_actell_tool_main", "-Wl,-export_dynamic"],
                             **{"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": ["$(inherited)", "$(SRCROOT)/../.build/coredevice-rust/aarch64-apple-ios/release"],
                                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": ["$(inherited)", "$(SRCROOT)/../.build/coredevice-rust/aarch64-apple-ios-sim/release"]})
             phases.insert(0, add("CoreDeviceBackendBuild", "PBXShellScriptBuildPhase", buildActionMask=2147483647,
                                  files=[], inputPaths=[], outputPaths=[], runOnlyForDeploymentPostprocessing=0,
                                  alwaysOutOfDate=1, name="Build CoreDevice backend", shellPath="/bin/bash",
                                  shellScript='case "$PLATFORM_NAME" in\n iphoneos) mode=device ;;\n iphonesimulator) mode=simulator ;;\n *) exit 1 ;;\nesac\nbash "$SRCROOT/../tools/build_coredevice_rust.sh" "$mode"\n'))
+            phases.append(add("BuiltinSkillsBuild", "PBXShellScriptBuildPhase", buildActionMask=2147483647,
+                              files=[], inputPaths=[], outputPaths=["$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltinSkills"], runOnlyForDeploymentPostprocessing=0,
+                              alwaysOutOfDate=1, name="Bundle built-in and local skills", shellPath="/bin/bash",
+                              shellScript='/usr/bin/python3 "$SRCROOT/scripts/bundle_skills.py" --builtin "$SRCROOT/PhoneAgent/BuiltinSkills" --local "$SRCROOT/../local/skills" --output "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BuiltinSkills"\n'))
             phases.append(add("PackagePythonRuntime", "PBXShellScriptBuildPhase", buildActionMask=2147483647,
                               files=[], inputPaths=[], outputPaths=[], runOnlyForDeploymentPostprocessing=0,
                               alwaysOutOfDate=1, name="Package Python runtime", shellPath="/bin/bash",
