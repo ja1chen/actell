@@ -147,11 +147,22 @@ final class ModelDiscoveryClient: @unchecked Sendable {
             switch providerKind {
             case .openAI, .ollama, .chatGPTSubscription:
                 // Only server-declared choices are offered; no model-name heuristics.
-                let efforts = row["supported_reasoning_efforts"] as? [String]
-                    ?? (row["supported_reasoning_levels"] as? [[String: Any]])?.compactMap { $0["effort"] as? String }
+                let efforts: [String]?
+                let suggested: String?
+                if let direct = row["supported_reasoning_efforts"] as? [String]
+                    ?? (row["supported_reasoning_levels"] as? [[String: Any]])?.compactMap({ $0["effort"] as? String }) {
+                    efforts = direct
+                    suggested = row["default_reasoning_level"] as? String ?? row["default_reasoning_effort"] as? String
+                } else if let nested = row["effort"] as? [String: Any],
+                          let levels = nested["supported_levels"] as? [String] {
+                    efforts = levels
+                    suggested = nested["default_level"] as? String
+                } else {
+                    efforts = nil
+                    suggested = nil
+                }
                 if let efforts, !efforts.isEmpty, efforts.allSatisfy({ !$0.isEmpty }), Set(efforts).count == efforts.count {
                     model.reasoningEfforts = efforts
-                    let suggested = row["default_reasoning_level"] as? String ?? row["default_reasoning_effort"] as? String
                     model.defaultReasoningEffort = suggested.flatMap { efforts.contains($0) ? $0 : nil }
                 }
 

@@ -163,6 +163,32 @@ final class ModelDiscoveryTests: XCTestCase {
         XCTAssertEqual(result.models[0].vision, .unknown)
         XCTAssertEqual(result.models[1].generation, .unsupported)
     }
+    func testOpenAIReasoningEffortsParseDirectAndNestedSchemasAndRejectInvalid() throws {
+        let payload: [String: Any] = ["data": [
+            ["id": "deepseek-flash", "name": "DeepSeek-V4.1-Flash", "effort": ["supported_levels": ["low", "high", "max"], "default_level": "high"]],
+            ["id": "direct-array", "supported_reasoning_efforts": ["low", "medium"], "default_reasoning_effort": "medium"],
+            ["id": "direct-levels", "supported_reasoning_levels": [["effort": "low"], ["effort": "high"]], "default_reasoning_level": "low"],
+            ["id": "nested-unknown-default", "effort": ["supported_levels": ["low", "high"], "default_level": "medium"]],
+            ["id": "nested-duplicate", "effort": ["supported_levels": ["low", "low"], "default_level": "low"]],
+            ["id": "nested-empty-entry", "effort": ["supported_levels": ["low", ""], "default_level": "low"]],
+            ["id": "no-effort"]
+        ]]
+        let models = try ModelDiscoveryClient.parseList(payload, providerKind: .openAI)
+        XCTAssertEqual(models[0].id, "deepseek-flash")
+        XCTAssertEqual(models[0].name, "DeepSeek-V4.1-Flash")
+        XCTAssertEqual(models[0].reasoningEfforts, ["low", "high", "max"])
+        XCTAssertEqual(models[0].defaultReasoningEffort, "high")
+        XCTAssertEqual(models[1].reasoningEfforts, ["low", "medium"])
+        XCTAssertEqual(models[1].defaultReasoningEffort, "medium")
+        XCTAssertEqual(models[2].reasoningEfforts, ["low", "high"])
+        XCTAssertEqual(models[2].defaultReasoningEffort, "low")
+        XCTAssertEqual(models[3].reasoningEfforts, ["low", "high"])
+        XCTAssertNil(models[3].defaultReasoningEffort)
+        XCTAssertNil(models[4].reasoningEfforts)
+        XCTAssertNil(models[4].defaultReasoningEffort)
+        XCTAssertNil(models[5].reasoningEfforts)
+        XCTAssertNil(models[6].reasoningEfforts)
+    }
     func testOpenRouterUsesOffsetAndIgnoresForeignNextLink() async throws {
         let client = client { request in
             XCTAssertEqual(request.url?.host, "fixture.invalid")
