@@ -65,6 +65,7 @@ import ProviderCore
         for transient in [
             NativeBackendError.accessibilityFailure(stage: 29, cause: 16), // selection_unavailable during verify/transition
             NativeBackendError.accessibilityFailure(stage: 29, cause: 2),  // transient selection/process query timeout
+            NativeBackendError.accessibilityFailure(stage: 28, cause: 18), // same-PID root object rotation (ResponseMismatch)
             NativeBackendError.accessibilityFailure(stage: 28, cause: 2),  // transient snapshot timeout
             NativeBackendError.accessibilityFailure(stage: 27, cause: 16), // transient root refusal
         ] {

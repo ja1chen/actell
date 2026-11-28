@@ -7,7 +7,9 @@ import CoreLocation
     var servicesEnabled = true, reducedAccuracy = true
     var onEvent: ((LocationEvent) -> Void)?
     var starts = 0, stops = 0, requests = 0
+    var steadyStates: [Bool] = []
     func start() { starts += 1 }
+    func setSteadyState(_ steady: Bool) { steadyStates.append(steady) }
     func stop() { stops += 1; onEvent = nil }
     func requestWhenInUse() { requests += 1 }
 }
@@ -21,13 +23,32 @@ import CoreLocation
         for sample in [LocationEvidence(timestamp: now.addingTimeInterval(-1), accuracy: 1), .init(timestamp: now, accuracy: -1), .init(timestamp: now, accuracy: .infinity), .init(timestamp: now.addingTimeInterval(1), accuracy: 1)] {
             manager.onEvent?(.evidence([sample])); XCTAssertFalse(registry.active)
         }
+        XCTAssertTrue(manager.steadyStates.isEmpty, "distance filter stays unfiltered until first fresh receipt")
         manager.onEvent?(.evidence([.init(timestamp: now, accuracy: 100)])); XCTAssertTrue(registry.active)
+        XCTAssertEqual(manager.steadyStates, [true])
         driver.setDemand(true, foreground: false)
         XCTAssertTrue(registry.active); XCTAssertEqual(manager.starts, 1)
         manager.onEvent?(.unavailable); XCTAssertFalse(registry.active); XCTAssertEqual(manager.starts, 1)
+        XCTAssertEqual(manager.steadyStates, [true, false])
         manager.onEvent?(.evidence([.init(timestamp: now, accuracy: 10)])); XCTAssertTrue(registry.active)
+        XCTAssertEqual(manager.steadyStates, [true, false, true])
         manager.onEvent?(.paused); XCTAssertFalse(registry.active)
         driver.setDemand(true, foreground: false); XCTAssertEqual(manager.starts, 1)
+        driver.setDemand(false, foreground: true)
+    }
+    func testStalledStartingRetriesOnForegroundRunDemandWithoutRetryingFreshStart() {
+        let registry = BackgroundExecutionRegistry(), manager = FakeLocationManager()
+        var now = Date()
+        let driver = LocationBackgroundDriver(registry: registry, configured: true, factory: { manager }, clock: { now })
+        driver.setDemand(true, foreground: true)
+        XCTAssertEqual(manager.starts, 1); XCTAssertEqual(driver.state, .starting)
+        driver.retryIfFailed()
+        XCTAssertEqual(manager.starts, 1, "fresh starting attempt should not restart immediately")
+        now = now.addingTimeInterval(5)
+        driver.retryIfFailed()
+        XCTAssertEqual(manager.starts, 2); XCTAssertEqual(manager.stops, 1)
+        manager.onEvent?(.evidence([.init(timestamp: now, accuracy: 50)]))
+        XCTAssertTrue(registry.active); XCTAssertEqual(manager.steadyStates, [true])
         driver.setDemand(false, foreground: true)
     }
     func testOldCallbackAndAuthorizationAfterStopCannotReviveDemand() {

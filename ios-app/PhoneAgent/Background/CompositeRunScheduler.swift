@@ -67,7 +67,7 @@ import Foundation
         systemState(grant.backgroundReady ? .active : .starting)
         grant.expirationHandler = { [weak self, weak grant] in
             guard let self, let grant, self.primary === grant else { return }
-            if grant.requiresRunPause { self.requiresRunPause = true; self.expire() }
+            if grant.requiresRunPause { self.requiresRunPause = true; self.expire(reason: "systemPause") }
             else { self.systemEnded() }
         }
         if let progress { grant.report(completed: progress.0, subtitle: progress.1) }
@@ -87,7 +87,7 @@ import Foundation
         if !allowed().contains(.systemTask), !systemExhausted { systemEnded(); return }
         let ready = backgroundReady
         if ready { handoff?.cancel(); handoff = nil }
-        else if !foreground, wasReady { expire(); return }
+        else if !foreground, wasReady { expire(reason: "sourceLost"); return }
         wasReady = ready
         if !foreground, !ready { scheduleHandoff() }
     }
@@ -103,11 +103,14 @@ import Foundation
         handoff = Task { [weak self] in
             do { try await ContinuousClock().sleep(until: deadline) } catch { return }
             guard let self, !self.foreground, !self.backgroundReady else { return }
-            self.expire()
+            self.expire(reason: "handoffTimeout")
         }
     }
-    private func expire() {
+    private func expire(reason: String) {
         guard !completed else { return }
+        let allowedNames = allowed().map(\.rawValue).sorted().joined(separator: ",")
+        let activeNames = registry.effectiveSources(allowed: allowed()).map(\.rawValue).sorted().joined(separator: ",")
+        BackgroundExecutionTrace.record("lease.expired reason=\(reason) foreground=\(foreground) allowed=\(allowedNames.isEmpty ? "none" : allowedNames) active=\(activeNames.isEmpty ? "none" : activeNames) systemExhausted=\(systemExhausted)")
         let handler = expirationHandler; complete(success: false); handler?()
     }
     func report(completed: Int, subtitle: String) { progress = (completed, subtitle); primary?.report(completed: completed, subtitle: subtitle) }

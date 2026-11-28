@@ -383,7 +383,8 @@ pub(crate) async fn snapshot<S: AsyncRead + AsyncWrite + Unpin>(stream: S, selec
         let again = deadline(Phase::Root, dtx.semantic(1, ax_archive::request(pid, None).map_err(|_| Failure::Root)?, None, Some(diagnostic))).await?;
         let again = Token::from_value(&again).map_err(|_| Failure::Root)?;
         diagnostic.pid("observed_pid", again.pid);
-        if again.pid != token.pid || again.object_id != token.object_id || !again.is_app { return Err(Failure::SelectionChanged); }
+        if again.pid != token.pid || !again.is_app { return Err(Failure::SelectionChanged); }
+        if again.object_id != token.object_id { return Err(Failure::Mismatch); }
         if let Selection::HitPoint { x, y } = selection {
             diagnostic.enter("selection_verify", Some(6));
             let selected = deadline(Phase::Selection, dtx.semantic(6, ax_archive::hit_request(x, y).map_err(|_| Failure::Selection)?, None, Some(diagnostic))).await?;
@@ -566,6 +567,43 @@ mod tests {
         send_dispatch(&mut remote, 22, "processDataFromRemoteDevice:", &[Value::Data(archive(&reply).unwrap())], true).await;
         assert_eq!(remote.receive().await.unwrap().kind, 0);
         assert_eq!(task.await.unwrap(), Err(Failure::Mismatch));
+    }
+    #[tokio::test]
+    async fn root_verify_same_pid_object_rotation_returns_mismatch_while_pid_change_returns_selection_changed() {
+        async fn run_case(verify_pid: u64, verify_object_id: u64) -> Result<Vec<u8>, Failure> {
+            let (client, server) = tokio::io::duplex(64 * 1024);
+            let remote = tokio::spawn(async move {
+                let mut server = Dtx::new(server);
+                let _hello = server.receive().await.unwrap();
+                send_dispatch(&mut server, 90, "_notifyOfPublishedCapabilities:", &[], false).await;
+                let api = server.receive().await.unwrap(); server.reply(api.header, Some(Value::Integer(26.into()))).await.unwrap();
+                let sub = server.receive().await.unwrap(); server.reply(sub.header, None).await.unwrap();
+
+                let root1 = server.receive().await.unwrap(); server.reply(root1.header, None).await.unwrap();
+                let tok1 = dict([("pid", Value::Integer(7u64.into())), ("objectID", Value::Integer(100u64.into())), ("isApplicationElement", Value::Boolean(true))]);
+                let r1 = dict([("associatedRequestType", Value::Integer(1u64.into())), ("resultData", tok1.clone())]);
+                send_dispatch(&mut server, 101, "processDataFromRemoteDevice:", &[Value::Data(archive(&r1).unwrap())], true).await;
+                let _ = server.receive().await.unwrap();
+
+                let snap = server.receive().await.unwrap(); server.reply(snap.header, None).await.unwrap();
+                let r2 = dict([("associatedRequestType", Value::Integer(2u64.into())), ("attribute", Value::Integer(52u64.into())),
+                               ("associatedTranslationObject", tok1), ("resultData", dict([("children", Value::Array(vec![]))]))]);
+                send_dispatch(&mut server, 102, "processDataFromRemoteDevice:", &[Value::Data(archive(&r2).unwrap())], true).await;
+                let _ = server.receive().await.unwrap();
+
+                let root2 = server.receive().await.unwrap(); server.reply(root2.header, None).await.unwrap();
+                let tok2 = dict([("pid", Value::Integer(verify_pid.into())), ("objectID", Value::Integer(verify_object_id.into())), ("isApplicationElement", Value::Boolean(true))]);
+                let r3 = dict([("associatedRequestType", Value::Integer(1u64.into())), ("resultData", tok2)]);
+                send_dispatch(&mut server, 103, "processDataFromRemoteDevice:", &[Value::Data(archive(&r3).unwrap())], true).await;
+                let _ = server.receive().await.unwrap();
+            });
+            let mut diag = crate::ax_diagnostics::Diagnostic::new("explicit_pid");
+            let res = snapshot(client, Selection::ExplicitPid(7), &mut diag).await;
+            let _ = remote.await;
+            res
+        }
+        assert_eq!(run_case(7, 200).await, Err(Failure::Mismatch));
+        assert_eq!(run_case(8, 200).await, Err(Failure::SelectionChanged));
     }
     #[tokio::test]
     async fn timed_out_semantic_session_closes_its_stream() {

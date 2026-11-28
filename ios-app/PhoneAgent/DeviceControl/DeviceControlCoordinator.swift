@@ -519,8 +519,8 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
     }
     func prepareAgentInput(_ services: NativeDeveloperServices) async throws {
         mediaLifetime.suspendIdle()
-        if let agentOwner { mediaUseOwners.insert(agentOwner) }
-        if mediaStarted { BackgroundExecutionTrace.record("control.mediaReused") }
+        let newMediaUser = agentOwner.map { mediaUseOwners.insert($0).inserted } ?? true
+        if mediaStarted && newMediaUser { BackgroundExecutionTrace.record("control.mediaReused") }
         if !mediaStarted {
             try await NativePerformanceTrace.measure(.mediaStart) { try await self.startMedia(services) }
             try Task.checkCancellation()

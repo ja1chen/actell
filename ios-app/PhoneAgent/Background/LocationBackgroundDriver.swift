@@ -19,7 +19,11 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
     var onEvent: ((LocationEvent) -> Void)? { get set }
     func requestWhenInUse()
     func start()
+    func setSteadyState(_ steady: Bool)
     func stop()
+}
+extension LocationManaging {
+    func setSteadyState(_ steady: Bool) {}
 }
 
 /// No CLLocation crosses this adapter. Coordinates never enter app state or diagnostics.
@@ -33,12 +37,17 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
     func requestWhenInUse() { manager.requestWhenInUseAuthorization() }
     func start() {
         manager.activityType = .other
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.distanceFilter = 100
+        setSteadyState(false)
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
+    }
+    func setSteadyState(_ steady: Bool) {
+        // Acquire the first fresh receipt without distance filtering so a stationary
+        // device does not stall after CoreLocation delivers a stale cached fix.
+        manager.desiredAccuracy = steady ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = steady ? 100 : kCLDistanceFilterNone
     }
     func stop() {
         manager.stopUpdatingLocation(); manager.allowsBackgroundLocationUpdates = false
@@ -80,6 +89,8 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
     private var blockedAttempt = false
     private var permissionToken: UUID?
     private var demandEpoch = UUID()
+    private var loggedSampleRejection = false
+    private var lastUnreadyTrace: String?
     var permissionAllowed = true
     init(registry: BackgroundExecutionRegistry, configured: Bool? = nil,
          factory: @escaping () -> any LocationManaging = { NativeLocationManager() },
@@ -111,16 +122,25 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
         refreshAuthorization()
         guard wanted else { stop(); blockedAttempt = false; return }
         if !wasWanted { blockedAttempt = false }
-        guard configured else { state = .failed; return }
-        guard servicesEnabled, authorization != .denied, authorization != .restricted else { stop(); state = .pausedBySystem; return }
+        guard configured else { state = .failed; recordUnready("notConfigured"); return }
+        guard servicesEnabled, authorization != .denied, authorization != .restricted else {
+            stop(); state = .pausedBySystem; recordUnready("deniedOrOff"); return
+        }
         guard authorization == .authorizedWhenInUse || authorization == .authorizedAlways else {
             if token != nil { stop() }
-            state = foreground ? .requestingPermission : .waitingForForeground; return
+            state = foreground ? .requestingPermission : .waitingForForeground
+            recordUnready("notAuthorized"); return
         }
         guard permissionAllowed else { state = .idle; return }
         guard token == nil, !blockedAttempt else { return }
-        guard foreground else { state = .waitingForForeground; return }
+        guard foreground else { state = .waitingForForeground; recordUnready("waitingForForeground"); return }
         start()
+    }
+    private func recordUnready(_ reason: String) {
+        let entry = "location.unready reason=\(reason) auth=\(authorization.rawValue) services=\(servicesEnabled) foreground=\(foreground)"
+        guard lastUnreadyTrace != entry else { return }
+        lastUnreadyTrace = entry
+        BackgroundExecutionTrace.record(entry)
     }
     /// Called after a foreground purpose explanation or an explicit settings toggle.
     func requestPermission(gateToken: UUID, forSelection: Bool = false) {
@@ -141,31 +161,62 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
         }
         permissionManager.requestWhenInUse()
     }
-    func retryIfFailed() { if [.failed, .pausedBySystem, .interrupted].contains(state) { retry() } }
+    func retryIfFailed() {
+        if [.failed, .pausedBySystem, .interrupted].contains(state) { retry(); return }
+        if state == .starting, let startedAt, clock().timeIntervalSince(startedAt) >= 5 { retry() }
+    }
     func retry() { guard foreground, wanted else { return }; stop(); blockedAttempt = false; setDemand(true, foreground: true) }
     private func start() {
         let current = BackgroundSourceToken(mechanism: .location, owner: owner)
         let next = factory(); manager = next; token = current; startedAt = clock(); state = .starting
+        loggedSampleRejection = false; lastUnreadyTrace = nil
+        BackgroundExecutionTrace.record("location.started auth=\(authorization.rawValue) reducedAccuracy=\(reducedAccuracy)")
         next.onEvent = { [weak self, weak next] event in
             guard let self, let next, self.token == current, self.manager === next, self.wanted else { return }
             switch event {
             case .authorization: self.setDemand(self.wanted, foreground: self.foreground)
             case .evidence(let values):
                 let received = self.clock()
-                guard let start = self.startedAt, values.contains(where: {
+                guard let start = self.startedAt, let accepted = values.first(where: {
                     $0.accuracy.isFinite && $0.accuracy >= 0 && $0.timestamp >= start && $0.timestamp <= received && received.timeIntervalSince($0.timestamp) <= 5
-                }) else { return }
-                self.state = .active; self.registry.publish(current)
-            case .unavailable: self.registry.revoke(current); self.state = .starting
-            case .paused: self.stop(); self.blockedAttempt = true; self.state = .pausedBySystem
-            case .failed: self.stop(); self.blockedAttempt = true; self.state = .failed
+                }) else {
+                    if self.state == .starting, !self.loggedSampleRejection, let start = self.startedAt,
+                       let newest = values.max(by: { $0.timestamp < $1.timestamp }) {
+                        self.loggedSampleRejection = true
+                        let age = String(format: "%.2f", received.timeIntervalSince(newest.timestamp))
+                        let acc = newest.accuracy.isFinite ? String(Int(newest.accuracy.rounded())) : "nonfinite"
+                        BackgroundExecutionTrace.record("location.sampleRejected count=\(values.count) beforeStart=\(newest.timestamp < start) future=\(newest.timestamp > received) age=\(age) accuracy=\(acc)")
+                    }
+                    return
+                }
+                let wasActive = self.state == .active
+                self.state = .active; self.loggedSampleRejection = false
+                if !wasActive {
+                    next.setSteadyState(true)
+                    let age = String(format: "%.2f", received.timeIntervalSince(accepted.timestamp))
+                    BackgroundExecutionTrace.record("location.active age=\(age) accuracy=\(Int(accepted.accuracy.rounded()))")
+                }
+                self.registry.publish(current)
+            case .unavailable:
+                self.registry.revoke(current)
+                if self.state != .starting {
+                    self.state = .starting
+                    next.setSteadyState(false)
+                    BackgroundExecutionTrace.record("location.unavailable")
+                }
+            case .paused:
+                BackgroundExecutionTrace.record("location.paused")
+                self.stop(); self.blockedAttempt = true; self.state = .pausedBySystem
+            case .failed:
+                BackgroundExecutionTrace.record("location.failed")
+                self.stop(); self.blockedAttempt = true; self.state = .failed
             }
         }
         next.start()
     }
     func stop() {
         demandEpoch = UUID()
-        let old = token; token = nil; startedAt = nil
+        let old = token; token = nil; startedAt = nil; loggedSampleRejection = false; lastUnreadyTrace = nil
         if let old { registry.revoke(old) }
         manager?.stop(); manager = nil
         // An already visible native prompt keeps the gate until its own receipt.
