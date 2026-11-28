@@ -24,6 +24,8 @@ import ProviderCore
         let creator = try XCTUnwrap(store.builtinPackages.first { $0.id == SkillStore.creatorID })
         XCTAssertEqual(creator.name, "skill-creator")
         XCTAssertEqual(creator.version, try SkillPackage.make(documents: creator.documents).version)
+        XCTAssertNotNil(creator.documents["references/actell-cli-scripts.md"])
+        XCTAssertTrue(creator.documents["SKILL.md"]?.contains("references/actell-cli-scripts.md") == true)
         XCTAssertThrowsError(try store.remove(creator.id))
         XCTAssertTrue(store.packages.isEmpty)
         let catalog = SkillCatalog(store: store)

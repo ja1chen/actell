@@ -59,6 +59,29 @@ import ProviderCore
         }
     }
 
+    func testTransientAXFailureRetainsLaunchedPIDWhileSelectionChangeClearsIt() async throws {
+        let flow = CoreDeviceConnectionSpy(), bridge = try CoreDeviceBridge(flow: flow)
+        _ = try await launch(bridge)
+        for transient in [
+            NativeBackendError.accessibilityFailure(stage: 29, cause: 16), // selection_unavailable during verify/transition
+            NativeBackendError.accessibilityFailure(stage: 29, cause: 2),  // transient selection/process query timeout
+            NativeBackendError.accessibilityFailure(stage: 28, cause: 2),  // transient snapshot timeout
+            NativeBackendError.accessibilityFailure(stage: 27, cause: 16), // transient root refusal
+        ] {
+            flow.accessibilityError = transient
+            do { _ = try await bridge.accessibilityObservation(); XCTFail("Expected transient AX failure") } catch {}
+            flow.accessibilityError = nil
+            _ = try await bridge.accessibilityObservation()
+            XCTAssertEqual(flow.fallbackPIDs.last!, 7001, "Transient AX failure must not wipe fallback PID")
+        }
+        flow.accessibilityError = NativeBackendError.accessibilityFailure(stage: 29, cause: 19)
+        do { _ = try await bridge.accessibilityObservation(); XCTFail("Expected selection_changed failure") } catch {}
+        flow.accessibilityError = nil
+        _ = try await bridge.accessibilityObservation()
+        XCTAssertNil(flow.fallbackPIDs.last!, "selection_changed must clear stale fallback PID")
+        await bridge.stop()
+    }
+
     func testPIDFallbackMetadataReachesModelAndFailureDoesNotBlockNextAction() async throws {
         let flow = CoreDeviceConnectionSpy(), bridge = try CoreDeviceBridge(flow: flow)
         let coordinator = ActionCoordinator(bridge: bridge, limits: AgentLimits(), approve: { _ in true }, onImage: { _, _ in }, onReceipt: { _ in }, screenInformationMode: .screenshotAndAccessibility)

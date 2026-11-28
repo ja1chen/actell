@@ -362,6 +362,15 @@ private final class CoreDeviceRunFence: @unchecked Sendable {
                let application = value["application"] as? [String: Any], let pid = application["pid"] as? Int,
                pid != launchedApplication.map({ Int($0.pid) }) { launchedApplication = nil }
             return observation
+        } catch let NativeBackendError.accessibilityFailure(stage, cause) {
+            // Only clear the launched PID fallback when native validation reports
+            // that the target selection/process identity actually changed. Transient
+            // read/verify failures (e.g. animation hit-test miss or snapshot timeout)
+            // keep the fallback so the next observation can still target the live app.
+            if stage == 29 && cause == 19 {
+                launchedApplication = nil
+            }
+            throw NativeBackendError.accessibilityFailure(stage: stage, cause: cause)
         } catch {
             launchedApplication = nil
             throw error

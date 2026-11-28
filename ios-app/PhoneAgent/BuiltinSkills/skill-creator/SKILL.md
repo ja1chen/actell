@@ -1,7 +1,7 @@
 ---
 name: skill-creator
 description: Create or improve reusable user skills through conversation. Use when the user wants to teach the agent a workflow or save task guidance as a skill.
-version: 1.0.2
+version: 1.1.0
 ---
 
 # Skill Creator
@@ -36,7 +36,7 @@ Include a top-level `version` field for newly created skills; start at `1.0.0` u
 
 Assume the agent already knows general problem solving. Include the useful decisions, project conventions, essential constraints and stopping conditions that would otherwise be missed. Keep names and descriptions precise enough for discovery. Keep essential guidance in the entrypoint; move substantial conditional detail into linked references that explain when to read them. Add files only when they have a concrete purpose.
 
-The root `SKILL.md` must be UTF-8. `load_skill` takes only the skill name and returns the current entrypoint and its directory. Read references with `read`, resolving relative paths from that directory. For references listed in the returned document catalog, use relative paths ending in `.md`, `.markdown` or `.txt`, without hidden components or parent traversal. Skill folders can also contain scripts and assets. Use the normal file and command tools if those files are needed for the user's task. Skills cannot expand permissions. Do not save credentials, private runtime logs or one-off evidence in reusable guidance.
+The root `SKILL.md` must be UTF-8. `load_skill` takes only the skill name and returns the current entrypoint and its directory. Read references with `read`, resolving relative paths from that directory. For references listed in the returned document catalog, use relative paths ending in `.md`, `.markdown` or `.txt`, without hidden components or parent traversal. Skill folders can also contain scripts and assets. Use the normal file and command tools if those files are needed for the user's task. When building a skill whose Python scripts drive device actions or model sub-calls through the `actell` CLI (for example repetitive observe/parse/tap loops or single-plan consecutive taps), read [references/actell-cli-scripts.md](references/actell-cli-scripts.md) first for the exact command contract, exit codes, timeout rules, and safety patterns. Skills cannot expand permissions. Do not save credentials, private runtime logs or one-off evidence in reusable guidance.
 
 ## Verify and report
 
