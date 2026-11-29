@@ -781,7 +781,7 @@ struct AgentRunServices {
             ?? (selectedProvider as? ChatGPTSubscriptionProvider)?.replayScope
         let storage: StoragePolicy = profile?.contextPolicy == .responseChain ? .responseChain : .none
         let config = AgentConfiguration(model: selectedProvider.configuration.defaultModel ?? runSettings.model,
-            instructions: Self.systemPrompt(skills: skillSnapshot, language: Locale.preferredLanguages.first ?? "en"), scope: scope, storage: storage,
+            instructions: Self.systemPrompt(language: Locale.preferredLanguages.first ?? "en"), scope: scope, storage: storage,
             budget: Self.contextBudget(profile: profile, metadata: metadata), maxOutputTokens: limits.maxOutputTokens,
             cacheKey: conversationID.uuidString, maximumInferences: limits.maxTurns)
         let runner: AgentRuntime
@@ -797,6 +797,7 @@ struct AgentRunServices {
             return false
         }
         agent = runner
+        let skillNote = supportsTools ? SkillCatalog.discoveryNote(for: skillSnapshot) : nil
         let userItemID = sessions.conversation(conversationID)?.messages.last(where: { $0.runID == identity.runID && $0.role == .user })?.id ?? UUID()
         healthObserver = screenExecutionContext?.observeHealth { [weak self] in
             Task { @MainActor in
@@ -812,7 +813,7 @@ struct AgentRunServices {
                 }
                 if let usb = selectedBridge as? USBDeviceBridge { try await usb.arm() }
                 let handle = try await runner.startTurn(in: conversationID,
-                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images), turnID: identity.runID)
+                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images, contextNote: skillNote), turnID: identity.runID)
                 for await event in handle.events {
                     if Task.isCancelled { await runner.cancelTurn(identity.runID); break }
                     self?.observe(event, generation: token)
@@ -1419,19 +1420,11 @@ struct AgentRunServices {
         }
         return String(localized: "The task was interrupted.")
     }
-    static func systemPrompt(skills: [SkillPackage], language: String) -> String {
-        let metadata = skills.filter(\.enabled).sorted { ($0.name, $0.summary) < ($1.name, $1.summary) }.map {
-            ["name": $0.name, "description": $0.summary]
-        }
+    static func systemPrompt(language: String) -> String {
         let localization = Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [language]).first ?? "en"
         let bundle = Bundle.main.path(forResource: localization, ofType: "lproj").flatMap { Bundle(path: $0) } ?? .main
         let productName = bundle.localizedString(forKey: "CFBundleDisplayName", value: AppIdentity.displayName, table: "InfoPlist")
-        var prompt = "You are the AI assistant in \(productName), an iPhone app.\n" + systemPrompt
-        if !metadata.isEmpty {
-            let data = try! JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
-            prompt += "\nEnabled skills:\n" + String(decoding: data, as: UTF8.self)
-        }
-        // Keep language guidance and the per-run language after the catalog.
+        let prompt = "You are the AI assistant in \(productName), an iPhone app.\n" + systemPrompt
         return prompt + "\n" + languageInstructions + "\nDefault response language: \(language)."
     }
     static let systemPrompt = """

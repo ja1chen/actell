@@ -20,7 +20,11 @@ public struct TurnInput: Sendable {
     public let itemID: UUID
     public let text: String
     public let images: [ModelImage]
-    public init(itemID: UUID = UUID(), text: String, images: [ModelImage] = []) { self.itemID = itemID; self.text = text; self.images = images }
+    /// Host-supplied context for this turn, separate from the displayed user message.
+    public let contextNote: String?
+    public init(itemID: UUID = UUID(), text: String, images: [ModelImage] = [], contextNote: String? = nil) {
+        self.itemID = itemID; self.text = text; self.images = images; self.contextNote = contextNote
+    }
 }
 public struct SessionHandle: Sendable {
     public let id: UUID
@@ -78,18 +82,16 @@ public struct AgentConfiguration: Sendable {
     public let streamIdleTimeout: TimeInterval
     public let summaryTimeout: TimeInterval
     public let compactionTimeout: TimeInterval
-    public let observationRetention: ObservationRetentionPolicy
     public init(model: String, instructions: String = "", scope: ProviderReplayScope? = nil, storage: StoragePolicy = .none,
                 budget: ContextBudget = .init(), temperature: Double? = nil, maxOutputTokens: Int? = nil,
                 reasoningEffort: ModelReasoningEffort? = nil, cacheKey: String? = nil, maximumInferences: Int? = nil, streamIdleTimeout: TimeInterval = AgentConfiguration.defaultStageTimeout,
-                summaryTimeout: TimeInterval = AgentConfiguration.defaultStageTimeout, compactionTimeout: TimeInterval = AgentConfiguration.defaultStageTimeout, observationRetention: ObservationRetentionPolicy = .init()) {
+                summaryTimeout: TimeInterval = AgentConfiguration.defaultStageTimeout, compactionTimeout: TimeInterval = AgentConfiguration.defaultStageTimeout) {
         self.model = model; self.instructions = instructions; self.scope = scope; self.storage = storage; self.budget = budget
         self.temperature = temperature; self.maxOutputTokens = maxOutputTokens; self.reasoningEffort = reasoningEffort
         self.cacheKey = cacheKey; self.maximumInferences = maximumInferences.map { max(1, $0) }
         self.streamIdleTimeout = streamIdleTimeout.isFinite ? max(0.01, streamIdleTimeout) : Self.defaultStageTimeout
         self.summaryTimeout = summaryTimeout.isFinite ? max(0.01, summaryTimeout) : Self.defaultStageTimeout
         self.compactionTimeout = compactionTimeout.isFinite ? max(0.01, compactionTimeout) : Self.defaultStageTimeout
-        self.observationRetention = observationRetention
     }
 }
 public enum AgentRuntimeError: Error, Sendable, Equatable, LocalizedError {

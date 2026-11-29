@@ -96,7 +96,6 @@ private actor SessionEngine {
         try await recoverMissingCompaction()
         try await closePendingCalls()
         try await ensureCompatibleScope()
-        try await retainObservations(generation: token)
         return try await performCompaction(strategy: strategy, generation: token)
     }
 
@@ -113,14 +112,15 @@ private actor SessionEngine {
             try await ensureCompatibleScope()
             try check(token)
             let images = try input.images.map(materialize)
-            let userItem = ModelInputItem.message(role: .user, content: [.text(input.text)] + images.map(ModelInputContent.image))
+            var content = [ModelInputContent.text(input.text)] + images.map(ModelInputContent.image)
+            if let note = input.contextNote { content.append(.text(note)) }
+            let userItem = ModelInputItem.message(role: .user, content: content)
             try await commit(.init(sessionID: id, turnID: turnID, kind: .turnStarted, contextItems: [userItem],
                                    displayItems: [.init(id: input.itemID, turnID: turnID, role: "user", text: input.text)]))
             emit(.turnStarted(turnID))
             var inferences = 0, performedRejectionRecovery = false, hasCommittedToolResult = false
             while true {
                 try check(token)
-                try await retainObservations(generation: token)
                 if let limit = configuration.maximumInferences, inferences >= limit { throw AgentRuntimeError.invalidTerminal("host inference budget exhausted") }
                 inferences += 1
                 let estimate = estimate()
@@ -301,17 +301,6 @@ private actor SessionEngine {
         guard !overflow, calibrated <= Int.max / 2 else { return coarse }
         let margin = max(coarse.safetyMargin, calibrated / 10)
         return .init(tokens: calibrated + margin, method: .usageCalibrated, revision: restored.revision, safetyMargin: margin)
-    }
-    func retainObservations(generation token: UUID) async throws {
-        guard restored.pendingCalls.isEmpty else { return }
-        let preserved = restored.snapshot?.preservedNativeItemCount ?? 0
-        guard let candidate = ObservationRetention.candidate(items: restored.items, preservedNativeItemCount: preserved, policy: configuration.observationRetention) else { return }
-        try check(token)
-        try ContextProjection.validateClosedTools(candidate.items)
-        try await commit(.init(sessionID: id, turnID: active, kind: .recovery,
-                               snapshot: .init(scope: scope, items: candidate.items, preservedNativeItemCount: preserved),
-                               metadata: .object(["reason": .string("observationRetention"), "removedObservationGroups": .number(Double(candidate.removedGroupCount)), "removedImageBytes": .number(Double(candidate.removedBytes))])))
-        try check(token)
     }
     func performCompaction(strategy: CompactionStrategy, generation token: UUID) async throws -> CompactionOutcome {
         try check(token)
