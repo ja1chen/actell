@@ -27,15 +27,41 @@ import ProviderCore
         XCTAssertEqual(content.result?.timedOut, true)
         XCTAssertEqual(content.result?.truncated, true)
         XCTAssertTrue(content.fallback.isEmpty)
+        let copied = try XCTUnwrap(content.copyableText(displayArguments: tool.displayArguments))
+        XCTAssertTrue(copied.contains("$ " + command))
+        XCTAssertTrue(copied.contains("hello\n"))
+        XCTAssertTrue(copied.contains("missing"))
     }
 
     func testTerminalDetailKeepsUnstructuredAndUnknownResults() {
         let failed = ToolStep(callID: "error", name: "bash", state: .failed, detail: "", result: "Command was not dispatched")
         XCTAssertNil(TerminalToolContent(tool: failed).result)
         XCTAssertEqual(TerminalToolContent(tool: failed).fallback, failed.result)
+        XCTAssertEqual(TerminalToolContent(tool: failed).copyableText(displayArguments: failed.displayArguments), failed.result)
         let unknown = ToolStep(callID: "unknown", name: "bash", state: .outcomeUnknown, detail: "")
         XCTAssertEqual(TerminalToolContent(tool: unknown).fallback, unknown.displayResult)
         XCTAssertFalse(TerminalToolContent(tool: unknown).fallback.isEmpty)
+    }
+
+    func testFileToolDetailCopyableTextExtractsContentAndDiffs() {
+        let readTool = ToolStep(callID: "r1", name: "read", state: .succeeded, detail: "",
+            result: #"{"file_path":"notes.md","content":"hello\nworld"}"#,
+            arguments: #"{"file_path":"notes.md"}"#)
+        XCTAssertEqual(FileToolDetailContent.copyableText(for: readTool), "hello\nworld")
+
+        let writeTool = ToolStep(callID: "w1", name: "write", state: .succeeded, detail: "",
+            result: #"{"written":true}"#,
+            arguments: #"{"file_path":"a.txt","content":"line1\nline2"}"#)
+        XCTAssertEqual(FileToolDetailContent.copyableText(for: writeTool), "+ line1\n+ line2")
+
+        let editTool = ToolStep(callID: "e1", name: "edit", state: .succeeded, detail: "",
+            result: #"{"edited":true}"#,
+            arguments: #"{"file_path":"a.txt","old_string":"old","new_string":"new"}"#)
+        XCTAssertEqual(FileToolDetailContent.copyableText(for: editTool), "- old\n+ new")
+
+        let skillTool = ToolStep(callID: "s1", name: "load_skill", state: .succeeded, detail: "",
+            result: ##"{"content":"# Skill Guide"}"##)
+        XCTAssertEqual(FileToolDetailContent.copyableText(for: skillTool), "# Skill Guide")
     }
 
     func testScreenshotSummaryIsDisplayOnlyAndHistoryPreservesFullResult() throws {

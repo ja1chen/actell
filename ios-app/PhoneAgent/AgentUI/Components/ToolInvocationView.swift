@@ -84,7 +84,7 @@ struct ToolInvocationView<Preview: View>: View {
         } else if ToolDetailStyle.registered(for: configuration.tool.name) == .document {
             FileToolDetail(tool: configuration.tool)
         } else if hasTextContent {
-            ResultScrollRegion(maxHeight: 320, identifier: "toolResultScroll") {
+            ResultScrollRegion(maxHeight: 320, identifier: "toolResultScroll", copyableText: standardCopyableText) {
                 VStack(alignment: .leading, spacing: 10) {
                     if let arguments = configuration.tool.displayArguments {
                         ToolArgumentsSection(arguments)
@@ -133,6 +133,14 @@ struct ToolInvocationView<Preview: View>: View {
     private var resultTitle: String {
         configuration.tool.state == .succeeded ? String(localized: "Result") : String(localized: "Result details")
     }
+
+    private var standardCopyableText: String? {
+        let parts = [configuration.tool.displayArguments, resultText].compactMap { value -> String? in
+            guard let value, !value.isEmpty else { return nil }
+            return value
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
 }
 
 /// The "Request arguments" block shared by both cards: a small secondary label
@@ -159,8 +167,17 @@ struct ResultScrollRegion<Content: View>: View {
     let maxHeight: CGFloat
     let identifier: String
     var backgroundColor = Color(uiColor: .secondarySystemBackground)
+    var copyableText: String? = nil
     @ViewBuilder let content: () -> Content
     @State private var atEnd = true
+    @State private var copied = false
+    @State private var showingSelection = false
+    @State private var copyFeedbackTask: Task<Void, Never>?
+
+    private var normalizedCopyableText: String? {
+        guard let copyableText, !copyableText.isEmpty else { return nil }
+        return copyableText
+    }
 
     var body: some View {
         BoundedResultScroll(maxHeight: maxHeight) {
@@ -178,8 +195,121 @@ struct ResultScrollRegion<Content: View>: View {
             .accessibilityValue(atEnd ? String(localized: "End reached") : String(localized: "More content available"))
         }
         .background(backgroundColor, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(alignment: .topTrailing) {
+            if let text = normalizedCopyableText {
+                Button {
+                    copyText(text)
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(copied ? Color.accentColor : Color.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(backgroundColor.opacity(0.92), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.secondary.opacity(0.2), lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .padding(6)
+                .accessibilityLabel(copied ? String(localized: "Copied") : String(localized: "Copy"))
+                .accessibilityIdentifier("copyToolDetail")
+            }
+        }
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.2), lineWidth: 0.5))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .contextMenu {
+            if let text = normalizedCopyableText {
+                Button {
+                    copyText(text)
+                } label: {
+                    Label(String(localized: "Copy"), systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("copyToolDetailMenu")
+                Button {
+                    showingSelection = true
+                } label: {
+                    Label(String(localized: "Select Text"), systemImage: "text.cursor")
+                }
+                .accessibilityIdentifier("selectToolDetailText")
+            }
+        }
+        .sheet(isPresented: $showingSelection) {
+            if let text = normalizedCopyableText {
+                SelectableTextSheet(text: text, monospaced: true) {
+                    showingSelection = false
+                }
+            }
+        }
+        .onDisappear { copyFeedbackTask?.cancel() }
+    }
+
+    private func copyText(_ text: String) {
+        UIPasteboard.general.string = text
+        copied = true
+        copyFeedbackTask?.cancel()
+        copyFeedbackTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
+    }
+}
+
+/// Modal sheet wrapping `SelectableTextView` for drag-selecting and copying
+/// text from conversation messages and tool detail cards.
+struct SelectableTextSheet: View {
+    let text: String
+    var monospaced = false
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            SelectableTextView(text: text, monospaced: monospaced)
+                .navigationTitle(String(localized: "Select Text"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "Copy")) {
+                            UIPasteboard.general.string = text
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "Done"), action: onDismiss)
+                            .accessibilityIdentifier("closeMessageSelection")
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Read-only text panel for the selection sheet. UITextView keeps the
+/// native drag-selection and copy interactions that SwiftUI Text cannot start
+/// on demand.
+struct SelectableTextView: UIViewRepresentable {
+    let text: String
+    var monospaced = false
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.font = font
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = .label
+        view.backgroundColor = .clear
+        view.isEditable = false
+        view.isSelectable = true
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+        view.accessibilityIdentifier = "messageSelectionText"
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { view.text = text }
+        if view.font != font { view.font = font }
+    }
+
+    private var font: UIFont {
+        monospaced
+            ? UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular))
+            : .preferredFont(forTextStyle: .body)
     }
 }
 

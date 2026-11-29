@@ -93,7 +93,16 @@ struct FileToolDetailContent: View {
     // MARK: - Diff assembly
 
     struct DiffLine {
-        enum Kind { case same, removed, added }
+        enum Kind {
+            case same, removed, added
+            var symbol: String {
+                switch self {
+                case .same: "  "
+                case .removed: "- "
+                case .added: "+ "
+                }
+            }
+        }
         let kind: Kind
         let text: String
     }
@@ -141,17 +150,46 @@ struct FileToolDetailContent: View {
     private static func diffText(_ lines: [DiffLine]) -> Text {
         var text = Text(verbatim: "")
         for line in lines {
-            let symbol: String, color: Color
+            let color: Color
             switch line.kind {
-            case .same: (symbol, color) = ("  ", Color.secondary)
+            case .same: color = Color.secondary
             // Fixed muted hues, readable in light and dark mode; the +/-
             // symbols carry the meaning so the color never works alone.
-            case .removed: (symbol, color) = ("- ", Self.removedColor)
-            case .added: (symbol, color) = ("+ ", Self.addedColor)
+            case .removed: color = Self.removedColor
+            case .added: color = Self.addedColor
             }
-            text = text + Text(verbatim: symbol + line.text + "\n").foregroundColor(color)
+            text = text + Text(verbatim: line.kind.symbol + line.text + "\n").foregroundColor(color)
         }
         return text
+    }
+
+    private static func plainDiffText(_ lines: [DiffLine]) -> String {
+        lines.map { $0.kind.symbol + $0.text }.joined(separator: "\n")
+    }
+
+    static func copyableText(for tool: ToolStep) -> String? {
+        let arguments = (tool.arguments.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]) ?? [:]
+        let result = (try? JSONSerialization.jsonObject(with: Data(tool.result.utf8))) as? [String: Any]
+        switch tool.name {
+        case "read", "load_skill":
+            if let content = result?["content"] as? String, !content.isEmpty { return content }
+            if !tool.displayResult.isEmpty { return tool.displayResult }
+            return tool.displayArguments
+        case "write", "edit":
+            let diff = Self.diff(tool: tool, arguments: arguments)
+            var parts: [String] = []
+            if !diff.lines.isEmpty {
+                parts.append(plainDiffText(diff.lines))
+            } else if let shown = tool.displayArguments {
+                parts.append(shown)
+            }
+            if !tool.displayResult.isEmpty && tool.state == .failed {
+                parts.append(tool.displayResult)
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+        default:
+            return tool.displayArguments
+        }
     }
 
     private static let removedColor = Color(red: 0.78, green: 0.34, blue: 0.34)
@@ -163,7 +201,7 @@ struct FileToolDetail: View {
     let tool: ToolStep
 
     var body: some View {
-        ResultScrollRegion(maxHeight: 320, identifier: "toolResultScroll") {
+        ResultScrollRegion(maxHeight: 320, identifier: "toolResultScroll", copyableText: FileToolDetailContent.copyableText(for: tool)) {
             FileToolDetailContent(tool: tool).padding(12)
         }
         .padding(.top, 8)

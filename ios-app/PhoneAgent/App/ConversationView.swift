@@ -136,13 +136,9 @@ struct ConversationView: View {
                     }
                 }
                 .sheet(item: $messageSelection) { selection in
-                    NavigationStack {
-                        SelectableTextView(text: selection.text)
-                            .navigationTitle(String(localized: "Select Text"))
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(String(localized: "Done")) { messageSelection = nil }.accessibilityIdentifier("closeMessageSelection") } }
+                    SelectableTextSheet(text: selection.text) {
+                        messageSelection = nil
                     }
-                    .presentationDetents([.medium, .large])
                 }
                 .sheet(item: $workspacePreview) { target in
                     if let root = target.root {
@@ -655,28 +651,6 @@ private struct WorkspacePreviewTarget: Identifiable {
     let path: String
     let root: URL?
     var id: String { path }
-}
-
-/// Read-only text panel for the message selection sheet. UITextView keeps the
-/// native drag-selection and copy interactions that SwiftUI Text cannot start
-/// on demand.
-private struct SelectableTextView: UIViewRepresentable {
-    let text: String
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.font = .preferredFont(forTextStyle: .body)
-        view.adjustsFontForContentSizeCategory = true
-        view.textColor = .label
-        view.backgroundColor = .clear
-        view.isEditable = false
-        view.isSelectable = true
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
-        view.accessibilityIdentifier = "messageSelectionText"
-        return view
-    }
-    func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text { view.text = text }
-    }
 }
 
 /// Renders assistant Markdown images in place: valid HTTPS sources go through

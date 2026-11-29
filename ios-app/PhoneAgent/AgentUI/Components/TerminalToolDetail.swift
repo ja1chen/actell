@@ -26,6 +26,30 @@ struct TerminalToolContent {
         result = try? JSONDecoder().decode(ShellResult.self, from: Data(tool.result.utf8))
         fallback = result == nil ? tool.displayResult : ""
     }
+
+    func copyableText(displayArguments: String?) -> String? {
+        var parts: [String] = []
+        if let command {
+            parts.append("$ " + command)
+        } else if let displayArguments, !displayArguments.isEmpty {
+            parts.append(displayArguments)
+        }
+        if let result {
+            if !result.stdout.isEmpty {
+                parts.append(result.stdout)
+            }
+            if !result.stderr.isEmpty || result.exitCode != 0 {
+                let header = result.exitCode == 0
+                    ? String(localized: "Error output")
+                    : String(localized: "Error output (exit code: \(result.exitCode))")
+                let stderrBlock = result.stderr.isEmpty ? header : "\(header)\n\(result.stderr)"
+                parts.append(stderrBlock)
+            }
+        } else if !fallback.isEmpty {
+            parts.append(fallback)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
 }
 
 struct TerminalToolDetail: View {
@@ -33,7 +57,7 @@ struct TerminalToolDetail: View {
 
     var body: some View {
         let content = TerminalToolContent(tool: tool)
-        ResultScrollRegion(maxHeight: 320, identifier: "toolResultScroll") {
+        ResultScrollRegion(maxHeight: 320, identifier: "toolResultScroll", copyableText: content.copyableText(displayArguments: tool.displayArguments)) {
             VStack(alignment: .leading, spacing: 12) {
                 if let command = content.command {
                     Text(verbatim: "$ " + command)

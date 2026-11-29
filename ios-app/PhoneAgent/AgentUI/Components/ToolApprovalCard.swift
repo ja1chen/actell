@@ -31,7 +31,7 @@ struct ToolApprovalCard<Preview: View>: View {
                 .lineLimit(3)
 
             ConversationDisclosureGroup(isExpanded: $detailsExpanded) {
-                ResultScrollRegion(maxHeight: 180, identifier: "approvalDetails") {
+                ResultScrollRegion(maxHeight: 180, identifier: "approvalDetails", copyableText: approvalCopyableText) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(configuration.tool.detail)
                             .font(.footnote)
@@ -72,5 +72,21 @@ struct ToolApprovalCard<Preview: View>: View {
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("approvalCard")
+    }
+
+    private var approvalCopyableText: String? {
+        var parts: [String] = []
+        if !configuration.tool.detail.isEmpty {
+            parts.append(configuration.tool.detail)
+        }
+        let secondary: String? = if ToolDetailStyle.registered(for: configuration.tool.name) == .document {
+            FileToolDetailContent.copyableText(for: configuration.tool)
+        } else {
+            configuration.tool.displayArguments
+        }
+        if let secondary, !secondary.isEmpty, secondary != configuration.tool.detail {
+            parts.append(secondary)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 }
