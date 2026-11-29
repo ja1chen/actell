@@ -381,28 +381,71 @@ impl Session {
         if result.is_err() { self.accessibility_diagnostics = diagnostic.payload(); }
         result.map_err(AXReadError::public)
     }
-    async fn accessibility_snapshot_at_center_traced(&mut self, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Vec<u8>, AXReadError> {
-        self.check()?;
-        if !self.prepared { return Err(error(Stage::AccessibilityDiscovery, Cause::Unprepared).into()); }
+    async fn accessibility_snapshot_at_center_traced(
+        &mut self,
+        diagnostic: &mut ax_diagnostics::Diagnostic,
+    ) -> Result<Vec<u8>, (AXReadError, Option<ax_dtx::DtxSession<Box<dyn idevice::ReadWrite>>>)> {
+        self.check().map_err(|e| (e.into(), None))?;
+        if !self.prepared { return Err((error(Stage::AccessibilityDiscovery, Cause::Unprepared).into(), None)); }
         diagnostic.enter("geometry_before", None);
         let before = media::query_ax_display_geometry(&mut self.adapter, &mut self.handshake).await;
-        self.check()?;
-        let before = before.map_err(|e| error(Stage::AccessibilitySelection, e.cause))?;
-        let data = self.accessibility_snapshot_for(ax_dtx::Selection::HitPoint { x: before.x + before.width / 2.0, y: before.y + before.height / 2.0 }, diagnostic).await?;
+        self.check().map_err(|e| (e.into(), None))?;
+        let before = before.map_err(|e| (error(Stage::AccessibilitySelection, e.cause).into(), None))?;
+        let stream = self.connect_accessibility_stream(diagnostic).await.map_err(|e| (e, None))?;
+        let mut dtx_session = tokio::time::timeout(Duration::from_secs(30), ax_dtx::DtxSession::start(stream, diagnostic))
+            .await
+            .map_err(|_| (AXReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)), None))?
+            .map_err(|e| (AXReadError::AX(e), None))?;
+        let selection = ax_dtx::Selection::HitPoint { x: before.x + before.width / 2.0, y: before.y + before.height / 2.0 };
+        let snapshot = tokio::time::timeout(Duration::from_secs(30), dtx_session.snapshot_once(selection, diagnostic))
+            .await
+            .map_err(|_| (AXReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)), None))?;
+        self.check().map_err(|e| (e.into(), None))?;
+        let value = match snapshot {
+            Ok(value) => value,
+            Err(ax_dtx::Failure::InitialSelectionUnavailable) => {
+                // Keep the already-negotiated DTX stream open so an opted-in fallback PID
+                // can reuse it without opening a second axAuditDaemon TCP connection.
+                return Err((AXReadError::AX(ax_dtx::Failure::InitialSelectionUnavailable), Some(dtx_session)));
+            }
+            Err(err) => return Err((AXReadError::AX(err), None)),
+        };
+        let data = tokio::time::timeout(Duration::from_secs(30), dtx_session.finish(value))
+            .await
+            .map_err(|_| (AXReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)), None))?
+            .map_err(|e| (AXReadError::AX(e), None))?;
+        self.check().map_err(|e| (e.into(), None))?;
         diagnostic.enter("geometry_after", None);
         let after = media::query_ax_display_geometry(&mut self.adapter, &mut self.handshake).await;
-        self.check()?;
-        let after = after.map_err(|e| error(Stage::AccessibilitySelection, e.cause))?;
-        if before != after { return Err(error(Stage::AccessibilitySelection, Cause::SelectionChanged).into()); }
+        self.check().map_err(|e| (e.into(), None))?;
+        let after = after.map_err(|e| (error(Stage::AccessibilitySelection, e.cause).into(), None))?;
+        if before != after { return Err((error(Stage::AccessibilitySelection, Cause::SelectionChanged).into(), None)); }
         Ok(data)
     }
-    async fn accessibility_snapshot_for(&mut self, selection: ax_dtx::Selection, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Vec<u8>, AXReadError> {
+    async fn connect_accessibility_stream(&mut self, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Box<dyn idevice::ReadWrite>, AXReadError> {
+        const AX_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
         self.check()?;
         if !self.prepared { return Err(error(Stage::AccessibilityDiscovery, Cause::Unprepared).into()); }
         diagnostic.enter("discovery", None);
         let port = accessibility_port(&self.handshake)?;
-        diagnostic.enter("connection", None);
-        let stream = bounded(Stage::AccessibilityConnection, self.adapter.connect(port)).await?;
+        let mut last_err = None;
+        for attempt in 0..2 {
+            self.check()?;
+            diagnostic.enter("connection", None);
+            match bounded_for(Stage::AccessibilityConnection, AX_CONNECT_TIMEOUT, self.adapter.connect(port)).await {
+                Ok(stream) => return Ok(Box::new(stream)),
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt == 0 {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| error(Stage::AccessibilityConnection, Cause::Timeout)).into())
+    }
+    async fn accessibility_snapshot_for(&mut self, selection: ax_dtx::Selection, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Vec<u8>, AXReadError> {
+        let stream = self.connect_accessibility_stream(diagnostic).await?;
         let data = tokio::time::timeout(Duration::from_secs(30), ax_dtx::snapshot(stream, selection, diagnostic)).await
             .map_err(|_| AXReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)))
             .and_then(|r| r.map_err(AXReadError::AX));
@@ -749,10 +792,16 @@ fn tunnel_parameters(
     ))
 }
 impl ax_observation::Reader for Session {
-    async fn center(&mut self, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Vec<u8>, AXReadError> {
+    type Stream = ax_dtx::DtxSession<Box<dyn idevice::ReadWrite>>;
+    async fn center(&mut self, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Vec<u8>, (AXReadError, Option<Self::Stream>)> {
         self.accessibility_snapshot_at_center_traced(diagnostic).await
     }
-    async fn application(&mut self, target: &ax_observation::LaunchedApplication, diagnostic: &mut ax_diagnostics::Diagnostic) -> Result<Vec<u8>, AXReadError> {
+    async fn application(
+        &mut self,
+        target: &ax_observation::LaunchedApplication,
+        reusable: Option<Self::Stream>,
+        diagnostic: &mut ax_diagnostics::Diagnostic,
+    ) -> Result<Vec<u8>, AXReadError> {
         self.check()?;
         // This is a read-only identity check; failure only makes AX unavailable.
         // It must not revoke the input connection or launch/relaunch any process.
@@ -763,6 +812,21 @@ impl ax_observation::Reader for Session {
         }).await?;
         self.check()?;
         if !valid { return Err(error(Stage::AccessibilitySelection, Cause::SelectionChanged).into()); }
+        if let Some(mut dtx_session) = reusable {
+            let value = tokio::time::timeout(
+                Duration::from_secs(30),
+                dtx_session.snapshot_once(ax_dtx::Selection::ExplicitPid(u64::from(target.pid)), diagnostic),
+            )
+            .await
+            .map_err(|_| AXReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)))?
+            .map_err(AXReadError::AX)?;
+            let data = tokio::time::timeout(Duration::from_secs(30), dtx_session.finish(value))
+                .await
+                .map_err(|_| AXReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)))?
+                .map_err(AXReadError::AX)?;
+            self.check()?;
+            return Ok(data);
+        }
         self.accessibility_snapshot_for(ax_dtx::Selection::ExplicitPid(u64::from(target.pid)), diagnostic).await
     }
 }

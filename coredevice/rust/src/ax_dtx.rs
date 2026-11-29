@@ -355,62 +355,84 @@ async fn cleanup<S: AsyncRead + AsyncWrite + Unpin>(dtx: &mut Dtx<S>, version: u
 /// Root identity is acquired twice to catch a target process/root change.
 #[derive(Clone, Copy)]
 pub(crate) enum Selection { ExplicitPid(u64), HitPoint { x: f64, y: f64 } }
-pub(crate) async fn snapshot<S: AsyncRead + AsyncWrite + Unpin>(stream: S, selection: Selection, diagnostic: &mut crate::ax_diagnostics::Diagnostic) -> Result<Vec<u8>, Failure> {
+
+async fn snapshot_on_dtx<S: AsyncRead + AsyncWrite + Unpin>(
+    dtx: &mut Dtx<S>,
+    selection: Selection,
+    diagnostic: &mut crate::ax_diagnostics::Diagnostic,
+) -> Result<serde_json::Value, Failure> {
     use crate::ax_archive::{self, Token};
     let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Failure::Protocol)?.as_millis();
-    let mut dtx = Dtx::new(stream);
-    let version = negotiate(&mut dtx, diagnostic).await?;
-    let result = async {
-        let pid = match selection {
-            Selection::ExplicitPid(pid) => pid,
-            Selection::HitPoint { x, y } => {
-                diagnostic.enter("selection_initial", Some(6));
-                let selected = deadline(Phase::Selection, dtx.semantic(6, ax_archive::hit_request(x, y).map_err(|_| Failure::Selection)?, None, Some(diagnostic))).await
-                    .map_err(|e| if e == Failure::PointUnavailable { Failure::InitialSelectionUnavailable } else { e })?;
-                Token::from_value(&selected).map_err(|_| Failure::Selection)?.pid
-            }
-        };
-        diagnostic.pid("target_pid", pid);
-        diagnostic.enter("root_initial", Some(1));
-        let root_request = ax_archive::request(pid, None).map_err(|_| Failure::Root)?;
-        let root = deadline(Phase::Root, dtx.semantic(1, root_request, None, Some(diagnostic))).await.map_err(|e| if e == Failure::Protocol { Failure::Root } else { e })?;
-        let token = Token::from_value(&root).map_err(|_| Failure::Root)?;
-        if token.pid != pid || !token.is_app { return Err(Failure::Mismatch); }
-        diagnostic.enter("snapshot", Some(2));
-        let req = ax_archive::request(pid, Some(&token)).map_err(|_| Failure::Snapshot)?;
-        let tree = deadline(Phase::Snapshot, dtx.semantic(2, req, Some(&token), Some(diagnostic))).await.map_err(|e| if e == Failure::Protocol { Failure::Snapshot } else { e })?;
-        diagnostic.enter("root_verify", Some(1));
-        let again = deadline(Phase::Root, dtx.semantic(1, ax_archive::request(pid, None).map_err(|_| Failure::Root)?, None, Some(diagnostic))).await?;
-        let again = Token::from_value(&again).map_err(|_| Failure::Root)?;
-        diagnostic.pid("observed_pid", again.pid);
-        if again.pid != token.pid || !again.is_app { return Err(Failure::SelectionChanged); }
-        if again.object_id != token.object_id { return Err(Failure::Mismatch); }
-        if let Selection::HitPoint { x, y } = selection {
-            diagnostic.enter("selection_verify", Some(6));
-            let selected = deadline(Phase::Selection, dtx.semantic(6, ax_archive::hit_request(x, y).map_err(|_| Failure::Selection)?, None, Some(diagnostic))).await?;
-            let selected_pid = Token::from_value(&selected).map_err(|_| Failure::Selection)?.pid;
-            diagnostic.pid("observed_pid", selected_pid);
-            if selected_pid != pid { return Err(Failure::SelectionChanged); }
+    let pid = match selection {
+        Selection::ExplicitPid(pid) => pid,
+        Selection::HitPoint { x, y } => {
+            diagnostic.enter("selection_initial", Some(6));
+            let selected = deadline(Phase::Selection, dtx.semantic(6, ax_archive::hit_request(x, y).map_err(|_| Failure::Selection)?, None, Some(diagnostic))).await
+                .map_err(|e| if e == Failure::PointUnavailable { Failure::InitialSelectionUnavailable } else { e })?;
+            Token::from_value(&selected).map_err(|_| Failure::Selection)?.pid
         }
-        diagnostic.enter("normalize", None);
-        let ended = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Failure::Protocol)?.as_millis();
-        let mut normalized = crate::ax_snapshot::normalize(&tree, &token, started, ended)?;
-        if let Selection::HitPoint { x, y } = selection {
-            normalized["selection"] = serde_json::json!({"method":"hit-test", "point":{"x":x,"y":y}, "displayId":0,
-                "scope":"process-at-point"});
-        }
-        Ok(normalized)
-    }.await;
+    };
+    diagnostic.pid("target_pid", pid);
+    diagnostic.enter("root_initial", Some(1));
+    let root_request = ax_archive::request(pid, None).map_err(|_| Failure::Root)?;
+    let root = deadline(Phase::Root, dtx.semantic(1, root_request, None, Some(diagnostic))).await.map_err(|e| if e == Failure::Protocol { Failure::Root } else { e })?;
+    let token = Token::from_value(&root).map_err(|_| Failure::Root)?;
+    if token.pid != pid || !token.is_app { return Err(Failure::Mismatch); }
+    diagnostic.enter("snapshot", Some(2));
+    let req = ax_archive::request(pid, Some(&token)).map_err(|_| Failure::Snapshot)?;
+    let tree = deadline(Phase::Snapshot, dtx.semantic(2, req, Some(&token), Some(diagnostic))).await.map_err(|e| if e == Failure::Protocol { Failure::Snapshot } else { e })?;
+    diagnostic.enter("root_verify", Some(1));
+    let again = deadline(Phase::Root, dtx.semantic(1, ax_archive::request(pid, None).map_err(|_| Failure::Root)?, None, Some(diagnostic))).await?;
+    let again = Token::from_value(&again).map_err(|_| Failure::Root)?;
+    diagnostic.pid("observed_pid", again.pid);
+    if again.pid != token.pid || !again.is_app { return Err(Failure::SelectionChanged); }
+    if again.object_id != token.object_id { return Err(Failure::Mismatch); }
+    if let Selection::HitPoint { x, y } = selection {
+        diagnostic.enter("selection_verify", Some(6));
+        let selected = deadline(Phase::Selection, dtx.semantic(6, ax_archive::hit_request(x, y).map_err(|_| Failure::Selection)?, None, Some(diagnostic))).await?;
+        let selected_pid = Token::from_value(&selected).map_err(|_| Failure::Selection)?.pid;
+        diagnostic.pid("observed_pid", selected_pid);
+        if selected_pid != pid { return Err(Failure::SelectionChanged); }
+    }
+    diagnostic.enter("normalize", None);
+    let ended = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Failure::Protocol)?.as_millis();
+    let mut normalized = crate::ax_snapshot::normalize(&tree, &token, started, ended)?;
+    if let Selection::HitPoint { x, y } = selection {
+        normalized["selection"] = serde_json::json!({"method":"hit-test", "point":{"x":x,"y":y}, "displayId":0,
+            "scope":"process-at-point"});
+    }
+    Ok(normalized)
+}
+
+pub(crate) struct DtxSession<S> {
+    dtx: Dtx<S>,
+    version: u64,
+}
+impl<S: AsyncRead + AsyncWrite + Unpin> DtxSession<S> {
+    pub(crate) async fn start(stream: S, diagnostic: &mut crate::ax_diagnostics::Diagnostic) -> Result<Self, Failure> {
+        let mut dtx = Dtx::new(stream);
+        let version = negotiate(&mut dtx, diagnostic).await?;
+        Ok(Self { dtx, version })
+    }
+    pub(crate) async fn snapshot_once(&mut self, selection: Selection, diagnostic: &mut crate::ax_diagnostics::Diagnostic) -> Result<serde_json::Value, Failure> {
+        snapshot_on_dtx(&mut self.dtx, selection, diagnostic).await
+    }
+    pub(crate) async fn finish(mut self, mut data: serde_json::Value) -> Result<Vec<u8>, Failure> {
+        let report = cleanup(&mut self.dtx, self.version).await;
+        data["cleanup"] = serde_json::json!({
+            "subscriptionStopConfirmed": report.subscription_stop_confirmed,
+            "localWriteShutdownCompleted": report.local_write_shutdown_completed
+        });
+        serde_json::to_vec(&data).map_err(|_| Failure::Protocol)
+    }
+}
+
+pub(crate) async fn snapshot<S: AsyncRead + AsyncWrite + Unpin>(stream: S, selection: Selection, diagnostic: &mut crate::ax_diagnostics::Diagnostic) -> Result<Vec<u8>, Failure> {
+    let mut session = DtxSession::start(stream, diagnostic).await?;
     // A timed-out or inconsistent semantic stream is dropped immediately; a
     // subsequent request must use a fresh service connection.
-    match result {
-        Ok(mut data) => {
-            let report = cleanup(&mut dtx, version).await;
-            data["cleanup"] = serde_json::json!({"subscriptionStopConfirmed":report.subscription_stop_confirmed, "localWriteShutdownCompleted":report.local_write_shutdown_completed});
-            serde_json::to_vec(&data).map_err(|_| Failure::Protocol)
-        }
-        Err(error) => Err(error),
-    }
+    let data = session.snapshot_once(selection, diagnostic).await?;
+    session.finish(data).await
 }
 
 #[cfg(test)]
@@ -604,6 +626,66 @@ mod tests {
         }
         assert_eq!(run_case(7, 200).await, Err(Failure::Mismatch));
         assert_eq!(run_case(8, 200).await, Err(Failure::SelectionChanged));
+    }
+    #[tokio::test]
+    async fn hit_point_initial_unavailable_reuses_same_dtx_stream_for_fallback_pid() {
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let remote = tokio::spawn(async move {
+            let mut server = Dtx::new(server);
+            // Single negotiation & subscription for both the failed hit-test and the fallback explicit-pid read.
+            let _hello = server.receive().await.unwrap();
+            send_dispatch(&mut server, 90, "_notifyOfPublishedCapabilities:", &[], false).await;
+            let api = server.receive().await.unwrap(); server.reply(api.header, Some(Value::Integer(26.into()))).await.unwrap();
+            let sub = server.receive().await.unwrap(); server.reply(sub.header, None).await.unwrap();
+
+            // 1) Initial hit-test returns remoteCode=8 (PointUnavailable).
+            let hit = server.receive().await.unwrap(); server.reply(hit.header, None).await.unwrap();
+            let hit_err = dict([("associatedRequestType", Value::Integer(6u64.into())), ("error", Value::Integer(8u64.into()))]);
+            send_dispatch(&mut server, 100, "processDataFromRemoteDevice:", &[Value::Data(archive(&hit_err).unwrap())], true).await;
+            let _ = server.receive().await.unwrap();
+
+            // 2) Fallback explicit-pid runs directly on the SAME DTX stream (no second handshake!).
+            let root1 = server.receive().await.unwrap(); server.reply(root1.header, None).await.unwrap();
+            let tok = dict([("pid", Value::Integer(7u64.into())), ("objectID", Value::Integer(100u64.into())), ("isApplicationElement", Value::Boolean(true))]);
+            let r1 = dict([("associatedRequestType", Value::Integer(1u64.into())), ("resultData", tok.clone())]);
+            send_dispatch(&mut server, 101, "processDataFromRemoteDevice:", &[Value::Data(archive(&r1).unwrap())], true).await;
+            let _ = server.receive().await.unwrap();
+
+            let snap = server.receive().await.unwrap(); server.reply(snap.header, None).await.unwrap();
+            let tree = dict([
+                ("UIAccessibilitySnapshotKeyElement", tok.clone()),
+                ("UIAccessibilitySnapshotKeyAttributes", dict([])),
+                ("UIAccessibilitySnapshotKeyChildren", Value::Array(vec![])),
+                ("UIAccessibilitySnapshotKeyChildrenCount", Value::Integer(0u64.into())),
+            ]);
+            let r2 = dict([("associatedRequestType", Value::Integer(2u64.into())), ("attribute", Value::Integer(52u64.into())),
+                           ("associatedTranslationObject", tok.clone()), ("resultData", tree)]);
+            send_dispatch(&mut server, 102, "processDataFromRemoteDevice:", &[Value::Data(archive(&r2).unwrap())], true).await;
+            let _ = server.receive().await.unwrap();
+
+            let root2 = server.receive().await.unwrap(); server.reply(root2.header, None).await.unwrap();
+            let r3 = dict([("associatedRequestType", Value::Integer(1u64.into())), ("resultData", tok)]);
+            send_dispatch(&mut server, 103, "processDataFromRemoteDevice:", &[Value::Data(archive(&r3).unwrap())], true).await;
+            let _ = server.receive().await.unwrap();
+
+            // 3) Graceful cleanup on the same stream.
+            let stop = server.receive().await.unwrap();
+            assert_eq!(selector(&stop), "clientNeedsAccessibility:");
+            server.reply(stop.header, None).await.unwrap();
+        });
+        let mut diag = crate::ax_diagnostics::Diagnostic::new("hit_test");
+        let mut session = DtxSession::start(client, &mut diag).await.unwrap();
+        assert_eq!(
+            session.snapshot_once(Selection::HitPoint { x: 196.0, y: 426.0 }, &mut diag).await.unwrap_err(),
+            Failure::InitialSelectionUnavailable
+        );
+        diag.begin_pid_fallback(7);
+        let value = session.snapshot_once(Selection::ExplicitPid(7), &mut diag).await.unwrap();
+        let bytes = session.finish(value).await.unwrap();
+        remote.await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["application"]["pid"], 7);
+        assert_eq!(val["cleanup"]["subscriptionStopConfirmed"], true);
     }
     #[tokio::test]
     async fn timed_out_semantic_session_closes_its_stream() {

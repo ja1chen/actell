@@ -28,18 +28,20 @@ impl ReadError {
 }
 
 pub(crate) trait Reader {
-    fn center(&mut self, diagnostic: &mut Diagnostic) -> impl Future<Output = Result<Vec<u8>, ReadError>>;
-    /// Revalidate the launched process before opening a fresh AX service stream.
-    fn application(&mut self, target: &LaunchedApplication, diagnostic: &mut Diagnostic) -> impl Future<Output = Result<Vec<u8>, ReadError>>;
+    type Stream;
+    fn center(&mut self, diagnostic: &mut Diagnostic) -> impl Future<Output = Result<Vec<u8>, (ReadError, Option<Self::Stream>)>>;
+    /// Revalidate the launched process before reading its AX tree, reusing the
+    /// already-negotiated DTX stream when center hit-test returned remoteCode=8.
+    fn application(&mut self, target: &LaunchedApplication, reusable: Option<Self::Stream>, diagnostic: &mut Diagnostic) -> impl Future<Output = Result<Vec<u8>, ReadError>>;
 }
 
 pub(crate) async fn observe(reader: &mut impl Reader, target: Option<&LaunchedApplication>, diagnostic: &mut Diagnostic, budget: Duration) -> Result<Vec<u8>, ReadError> {
     tokio::time::timeout(budget, async {
         match reader.center(diagnostic).await {
-            Err(ReadError::AX(ax_dtx::Failure::InitialSelectionUnavailable)) if target.is_some() => {
+            Err((ReadError::AX(ax_dtx::Failure::InitialSelectionUnavailable), reusable)) if target.is_some() => {
                 let target = target.unwrap();
                 diagnostic.begin_pid_fallback(target.pid);
-                let data = reader.application(target, diagnostic).await?;
+                let data = reader.application(target, reusable, diagnostic).await?;
                 let mut value: serde_json::Value = serde_json::from_slice(&data)
                     .map_err(|_| error(Stage::AccessibilitySnapshot, Cause::Protocol))?;
                 value["application"]["bundleId"] = serde_json::json!(target.bundle_id);
@@ -50,7 +52,8 @@ pub(crate) async fn observe(reader: &mut impl Reader, target: Option<&LaunchedAp
                 });
                 serde_json::to_vec(&value).map_err(|_| error(Stage::AccessibilitySnapshot, Cause::Protocol).into())
             }
-            result => result,
+            Ok(data) => Ok(data),
+            Err((err, _)) => Err(err),
         }
     }).await.map_err(|_| ReadError::Service(error(Stage::AccessibilitySnapshot, Cause::Timeout)))?
 }
@@ -58,22 +61,39 @@ pub(crate) async fn observe(reader: &mut impl Reader, target: Option<&LaunchedAp
 #[cfg(test)]
 mod tests {
     use super::*;
-    struct FakeReader { failure: Option<ax_dtx::Failure>, center_calls: usize, pid_calls: usize, delay: Duration, pid_failure: bool }
+    struct FakeReader {
+        failure: Option<ax_dtx::Failure>,
+        center_calls: usize,
+        pid_calls: usize,
+        reused_stream_calls: usize,
+        delay: Duration,
+        pid_failure: bool,
+    }
     impl Reader for FakeReader {
-        async fn center(&mut self, _: &mut Diagnostic) -> Result<Vec<u8>, ReadError> {
+        type Stream = ();
+        async fn center(&mut self, _: &mut Diagnostic) -> Result<Vec<u8>, (ReadError, Option<Self::Stream>)> {
             self.center_calls += 1;
             tokio::time::sleep(self.delay).await;
-            self.failure.map_or_else(|| Ok(br#"{"application":{"pid":7},"nodes":[],"selection":{"method":"hit-test"}}"#.to_vec()), |e| Err(ReadError::AX(e)))
+            self.failure.map_or_else(
+                || Ok(br#"{"application":{"pid":7},"nodes":[],"selection":{"method":"hit-test"}}"#.to_vec()),
+                |e| {
+                    let reusable = matches!(e, ax_dtx::Failure::InitialSelectionUnavailable).then_some(());
+                    Err((ReadError::AX(e), reusable))
+                },
+            )
         }
-        async fn application(&mut self, target: &LaunchedApplication, _: &mut Diagnostic) -> Result<Vec<u8>, ReadError> {
+        async fn application(&mut self, target: &LaunchedApplication, reusable: Option<Self::Stream>, _: &mut Diagnostic) -> Result<Vec<u8>, ReadError> {
             self.pid_calls += 1;
+            if reusable.is_some() {
+                self.reused_stream_calls += 1;
+            }
             tokio::time::sleep(self.delay).await;
             if self.pid_failure { return Err(error(Stage::AccessibilitySelection, Cause::SelectionChanged).into()); }
             Ok(serde_json::to_vec(&serde_json::json!({"application":{"pid":target.pid},"nodes":[]})).unwrap())
         }
     }
     fn reader(failure: Option<ax_dtx::Failure>) -> FakeReader {
-        FakeReader { failure, center_calls: 0, pid_calls: 0, delay: Duration::ZERO, pid_failure: false }
+        FakeReader { failure, center_calls: 0, pid_calls: 0, reused_stream_calls: 0, delay: Duration::ZERO, pid_failure: false }
     }
     fn target() -> LaunchedApplication { LaunchedApplication { bundle_id: "example.fixture".into(), pid: 7, executable_url: "PRIVATE_EXECUTABLE_PATH".into() } }
     #[tokio::test]
@@ -81,7 +101,7 @@ mod tests {
         let mut reader = reader(Some(ax_dtx::Failure::InitialSelectionUnavailable));
         let data = observe(&mut reader, Some(&target()), &mut Diagnostic::new("hit_test"), Duration::from_secs(1)).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&data).unwrap();
-        assert_eq!((reader.center_calls, reader.pid_calls), (1, 1));
+        assert_eq!((reader.center_calls, reader.pid_calls, reader.reused_stream_calls), (1, 1, 1));
         assert_eq!(value["application"]["pid"], 7);
         assert!(value["selection"].get("foregroundAppConfirmed").is_none());
         assert_eq!(value["selection"]["scope"], "requested-application");
