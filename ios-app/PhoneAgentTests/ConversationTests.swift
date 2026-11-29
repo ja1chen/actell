@@ -90,6 +90,34 @@ import ProviderCore
         XCTAssertEqual(restored.modelID, "selected-model")
         XCTAssertEqual(restored.messages.first?.attachments, [attachment])
     }
+    func testRenamePersistsAndFirstMessageKeepsCustomTitle() throws {
+        let directory = try temporaryDirectory()
+        let store = ConversationStore(directory: directory)
+        let id = store.create(mode: .live)
+        store.rename("  重命名计划  ", in: id)
+        XCTAssertEqual(store.conversation(id)?.title, "重命名计划")
+        store.rename("   ", in: id)
+        XCTAssertEqual(store.conversation(id)?.title, "重命名计划")
+        let run = try XCTUnwrap(store.begin(in: id, query: "第一条消息"))
+        store.finish(run, phase: .completed, summary: "")
+        XCTAssertEqual(store.conversation(id)?.title, "重命名计划")
+        XCTAssertEqual(ConversationStore(directory: directory).conversation(id)?.title, "重命名计划")
+        // Conversations the user has not renamed still adopt the first query.
+        let fresh = store.create(mode: .live)
+        _ = store.begin(in: fresh, query: "自动标题")
+        XCTAssertEqual(store.conversation(fresh)?.title, "自动标题")
+    }
+    func testMenuDeleteRemovesConversationAndReportsRemoval() throws {
+        let store = ConversationStore(inMemory: true)
+        let model = AgentViewModel(sessions: store, loadPersistentState: false)
+        let id = model.createConversation(mode: .live)
+        let ui = AgentPresentationAdapter(model: model, sessionID: id)
+        ui.rename("新名字")
+        XCTAssertEqual(store.conversation(id)?.title, "新名字")
+        XCTAssertTrue(ui.delete())
+        XCTAssertNil(store.conversation(id))
+        XCTAssertNil(ui.session)
+    }
     private func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

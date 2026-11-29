@@ -4491,6 +4491,22 @@
         }
       }
     },
+    "Conversation options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话选项"
+          }
+        }
+      }
+    },
     "Conversation storage is full. Delete old conversations." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5507,6 +5523,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除本机保存的任务和结果？无法在 App 内恢复。"
+          }
+        }
+      }
+    },
+    "Delete this conversation?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this conversation?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除这个会话？"
           }
         }
       }
@@ -12618,6 +12650,38 @@
         }
       }
     },
+    "Rename" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名"
+          }
+        }
+      }
+    },
+    "Rename conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename conversation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名会话"
+          }
+        }
+      }
+    },
     "Replace Certificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16657,6 +16721,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本机身份记录不一致；连接已关闭，请检查后重新配对"
+          }
+        }
+      }
+    },
+    "The conversation and its saved files will be deleted. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation and its saved files will be deleted. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将删除这个会话及其保存的文件，且无法恢复。"
           }
         }
       }

@@ -352,6 +352,12 @@ import ProviderCore
         guard activeRuns[id] == nil, let index = index(id) else { return }
         records[index].draftAttachments?.removeAll { $0.id == attachmentID }; dirtyIDs.insert(id); saveNow()
     }
+    func rename(_ title: String, in id: UUID) {
+        guard let index = index(id) else { return }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, records[index].title != name else { return }
+        records[index].title = String(name.prefix(48)); dirtyIDs.insert(id); saveNow()
+    }
     func delete(_ id: UUID) {
         guard activeRuns[id] == nil, !migrationRequired else { return }
         do {
@@ -374,7 +380,10 @@ import ProviderCore
         draftIDs.remove(id)
         let identity = RunIdentity(conversationID: id, runID: UUID())
         activeRuns[id] = identity
-        if records[index].messages.isEmpty { records[index].title = String(query.prefix(48)) }
+        // Auto-titling names only conversations the user has not renamed.
+        if records[index].messages.isEmpty, records[index].title == String(localized: "New conversation") {
+            records[index].title = String(query.prefix(48))
+        }
         records[index].phase = .running; records[index].draft = ""
         if records[index].entry?.state == .pendingConfirmation {
             records[index].entry?.state = .submitted

@@ -94,6 +94,12 @@ struct ToolPresentation {
         catch { model.errorMessage = error.localizedDescription }
     }
     func saveDraft(_ text: String) { model.sessions.setDraft(text, in: sessionID) }
+    func rename(_ title: String) { model.sessions.rename(title, in: sessionID) }
+    /// True when the conversation was actually removed, so the page can pop.
+    @discardableResult func delete() -> Bool {
+        model.sessions.delete(sessionID)
+        return model.sessions.conversation(sessionID) == nil
+    }
 
     func presentation(for message: ChatMessage) -> ToolPresentation? {
         guard let runID = message.runID, let tool = message.tool else { return nil }

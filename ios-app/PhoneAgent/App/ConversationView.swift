@@ -6,8 +6,10 @@ struct ConversationView: View {
     @State private var showingModelSettings = false
     @StateObject private var presentation: AgentPresentationAdapter
     private let onRecovered: (UUID) -> Void
-    init(model: AgentViewModel, conversationID: UUID, onRecovered: @escaping (UUID) -> Void = { _ in }) {
+    private let onDeleted: () -> Void
+    init(model: AgentViewModel, conversationID: UUID, onRecovered: @escaping (UUID) -> Void = { _ in }, onDeleted: @escaping () -> Void = {}) {
         self.onRecovered = onRecovered
+        self.onDeleted = onDeleted
         _presentation = StateObject(wrappedValue: AgentPresentationAdapter(model: model, sessionID: conversationID))
     }
     @State private var draft = ""
@@ -28,6 +30,9 @@ struct ConversationView: View {
     @State private var pendingImports: [String?] = []
     @State private var messageSelection: MessageSelection?
     @State private var workspacePreview: WorkspacePreviewTarget?
+    @State private var renaming = false
+    @State private var renameDraft = ""
+    @State private var confirmingDeletion = false
     private var session: AgentConversation? { presentation.session }
     private var running: Bool { presentation.running }
     private var canSend: Bool {
@@ -108,6 +113,23 @@ struct ConversationView: View {
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { composer }
                 .navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { sessionMenu }
+                }
+                .alert(String(localized: "Rename conversation"), isPresented: $renaming) {
+                    TextField(String(localized: "Name"), text: $renameDraft)
+                    Button(String(localized: "Rename")) { presentation.rename(renameDraft) }
+                        .disabled(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(String(localized: "Cancel"), role: .cancel) {}
+                }
+                .confirmationDialog(String(localized: "Delete this conversation?"), isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                    Button(String(localized: "Delete"), role: .destructive) {
+                        if presentation.delete() { onDeleted() }
+                    }
+                    Button(String(localized: "Cancel"), role: .cancel) {}
+                } message: {
+                    Text(String(localized: "The conversation and its saved files will be deleted. This cannot be undone."))
+                }
                 .sheet(isPresented: $browsingModels) {
                     if let profile = presentation.selectedProvider {
                         ProviderModelPicker(profile: profile) { presentation.selectModel($0) }
@@ -188,6 +210,26 @@ struct ConversationView: View {
         let selected = presentation.selectedModel
         if !selected.isEmpty, !models.contains(selected) { models.append(selected) }
         return models
+    }
+    private var sessionMenu: some View {
+        Menu {
+            Button {
+                renameDraft = session?.title ?? ""
+                renaming = true
+            } label: { Label(String(localized: "Rename"), systemImage: "pencil") }
+                .accessibilityIdentifier("renameConversation")
+            // Deleting is offered only when the store can actually remove the
+            // session; a run or stop keeps it in place.
+            if !running && !presentation.stopping {
+                Button(role: .destructive) { confirmingDeletion = true } label: {
+                    Label(String(localized: "Delete"), systemImage: "trash")
+                }.accessibilityIdentifier("deleteConversation")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel(String(localized: "Conversation options"))
+        .accessibilityIdentifier("conversationMenu")
     }
     private var modelPicker: some View {
         Button { showingModelSettings = true } label: {
