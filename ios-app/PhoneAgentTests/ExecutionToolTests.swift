@@ -37,6 +37,18 @@ final class ExecutionToolTests: XCTestCase {
             workspace: workspace.root)
         XCTAssertEqual(failed.exitCode, 22, failed.stderr)
         XCTAssertEqual(failed.stdout, "")
+        // Verify bundled CURL_CA_BUNDLE is visible to curl (including inside sh -c subshells)
+        // without leaving CURL_CA_BUNDLE in the host process environment afterward.
+        let httpsDirect = try await ShellRuntime.shared.run(
+            command: "curl --noproxy '*' --fail --silent --show-error --max-time 5 https://127.0.0.1:\(port)/fixture",
+            workspace: workspace.root)
+        XCTAssertNotEqual(httpsDirect.exitCode, 77, httpsDirect.stderr)
+        XCTAssertEqual(httpsDirect.exitCode, 35, httpsDirect.stderr)
+        let httpsSubshell = try await ShellRuntime.shared.run(
+            command: "sh -c \"echo \\\"\\$(curl --noproxy '*' --fail --silent --show-error --max-time 5 https://127.0.0.1:\(port)/fixture)\\\"\"",
+            workspace: workspace.root)
+        XCTAssertFalse(httpsSubshell.stderr.contains("(77)"), httpsSubshell.stderr)
+        XCTAssertNil(ProcessInfo.processInfo.environment["CURL_CA_BUNDLE"])
     }
 
     private func curlListener(parameters: NWParameters) async throws -> NWListener {

@@ -400,8 +400,16 @@ static NSString * _Nullable readStreamBounded(FILE *stream, NSUInteger limit, BO
     extern char **environ;
     storeEnvironment(environ);
     NSString *caBundle = [[NSBundle mainBundle] pathForResource:@"curl-ca-bundle" ofType:@"pem"];
+    BOOL injectedProcessCABundle = NO;
     if (caBundle && !ios_getenv("CURL_CA_BUNDLE")) {
-        ios_setenv("CURL_CA_BUNDLE", caBundle.fileSystemRepresentation, 1);
+        const char *caPath = caBundle.fileSystemRepresentation;
+        ios_setenv("CURL_CA_BUNDLE", caPath, 1);
+        // curl_ios's curl_getenv() calls libc getenv() rather than ios_getenv().
+        // Mirror CURL_CA_BUNDLE into process environ only for this locked invocation.
+        if (!getenv("CURL_CA_BUNDLE")) {
+            setenv("CURL_CA_BUNDLE", caPath, 1);
+            injectedProcessCABundle = YES;
+        }
     }
     int status;
     if (directoryReady) {
@@ -410,6 +418,9 @@ static NSString * _Nullable readStreamBounded(FILE *stream, NSUInteger limit, BO
     } else {
         fprintf(error, "Cannot enter command working directory\n");
         status = 1;
+    }
+    if (injectedProcessCABundle) {
+        unsetenv("CURL_CA_BUNDLE");
     }
     [_stateLock lock];
     // Even if upstream returns early for a detached shell command, no Python
