@@ -3,7 +3,7 @@ import CryptoKit
 import ProviderCore
 
 public enum TransactionKind: String, Codable, Sendable {
-    case sessionCreated, sessionUpdated, presentationUpdated, turnStarted, requestPrepared, modelOutput, toolClaimed, toolResult, turnEnded, turnInterrupted, compactionStarted, contextCompacted, recovery, legacyImported
+    case toolModelUsage, sessionCreated, sessionUpdated, presentationUpdated, turnStarted, requestPrepared, modelOutput, toolClaimed, toolResult, turnEnded, turnInterrupted, compactionStarted, contextCompacted, recovery, legacyImported
 }
 
 public struct DisplayItem: Codable, Sendable, Equatable, Identifiable {

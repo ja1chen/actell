@@ -48,6 +48,13 @@ public enum ContextEstimator {
         let margin = max(32, base / 8)
         return .init(tokens: base + margin, method: .conservativeBytes, revision: revision, safetyMargin: margin)
     }
+    /// Marginal planning cost of items added to (or replacing) the effective window.
+    public static func itemTokens(_ items: [ModelInputItem]) -> Int {
+        var images = 0
+        let bytes = items.reduce(0) { $0 + itemBytes($1, images: &images) }
+        let base = (bytes + 2) / 3 + items.count * 8 + images * 1536
+        return base + base / 8
+    }
     private static func itemBytes(_ item: ModelInputItem, images: inout Int) -> Int {
         switch item {
         case .message(_, let content):

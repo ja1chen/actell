@@ -134,7 +134,6 @@ private actor SessionEngine {
                 let capabilities = try await provider.capabilities(for: configuration.model)
                 guard configuration.storage != .responseChain || capabilities.responseChain else { throw AgentRuntimeError.unsupportedCapability("response chain") }
                 guard configuration.storage == .responseChain || capabilities.stateless else { throw AgentRuntimeError.unsupportedCapability("stateless requests") }
-                emit(.inferenceStarted(inferences))
                 let contextEpoch = restored.snapshot?.epoch ?? UUID()
                 let requestEstimatedTokens = conservativeEstimate().tokens
                 let inferenceID = UUID()
@@ -151,8 +150,9 @@ private actor SessionEngine {
                 }
                 request.cachePolicy = configuration.cacheKey.map { .init(key: $0) }
                 try await commit(.init(sessionID: id, turnID: turnID, kind: .requestPrepared,
-                                       metadata: .object(["inferenceID": .string(inferenceID.uuidString), "sourceRevision": .number(Double(restored.revision))])))
+                                       metadata: .object(["requestEstimateTokens": .number(Double(requestEstimatedTokens)), "inferenceID": .string(inferenceID.uuidString), "sourceRevision": .number(Double(restored.revision))])))
                 try check(token)
+                emit(.inferenceStarted(inferences))
                 assistantID = UUID(); previewText = ""; previewReasoning = ""; finalText = ""
                 var terminal: ModelResponse?
                 let events = StageDeadline.stream(provider.stream(request), idleSeconds: configuration.streamIdleTimeout)

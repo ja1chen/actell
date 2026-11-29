@@ -19,6 +19,7 @@ public final class JSONLSessionStore: SessionStore, @unchecked Sendable {
     private let fault: FaultInjector?
     private let mutex = NSLock()
     private var cache: Scan?
+    private var usageSummary: UsageSummary?
     private let encoder: JSONEncoder = { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]; return e }()
     private let decoder = JSONDecoder()
     private struct Manifest: Codable { var schemaVersion = 1; var sessionID: UUID; var migrationID: UUID?; var sourceDigest: String? }
@@ -38,7 +39,12 @@ public final class JSONLSessionStore: SessionStore, @unchecked Sendable {
         var transaction: DurableTransaction; var missingCompaction: Bool? = nil
     }
     private struct Entry { var envelope: Envelope; var offset: UInt64 = 0; var length: Int = 0; var missingCompaction = false }
-    private struct FileStamp: Equatable {
+    private struct UsageSummary: Codable {
+        var sessionID: UUID
+        var stamp: FileStamp
+        var statistics: SessionUsageStatistics
+    }
+    private struct FileStamp: Equatable, Codable {
         var device: Int64; var inode: UInt64; var size: UInt64
         var modifiedSeconds: Int64; var modifiedNanos: Int64
         var changedSeconds: Int64; var changedNanos: Int64
@@ -54,6 +60,9 @@ public final class JSONLSessionStore: SessionStore, @unchecked Sendable {
         var calls: [String: PendingToolCall] = [:]
         var callOrder: [String] = []
         var callIDsByTurn: [UUID: Set<String>] = [:]
+        var statistics = SessionUsageStatistics()
+        var windowItemTokens = 0
+        var overheadTokens = 0
         var usage: [ModelUsage] = []
         var lastInputTokens: Int?
         var lastInputEstimate: Int?
@@ -72,7 +81,30 @@ public final class JSONLSessionStore: SessionStore, @unchecked Sendable {
                case .string(let value) = metadata["contextEpoch"], let epoch = UUID(uuidString: value) {
                 lastInputTokens = tokens; lastInputEstimate = Int(estimate); calibrationEpoch = epoch
             }
-            if let value = transaction.usage { usage.append(value) }
+            if let value = transaction.usage {
+                usage.append(value)
+                statistics.totals.add(value)
+            }
+            if transaction.kind == .modelOutput || transaction.kind == .requestPrepared {
+                if case .object(let metadata) = transaction.metadata,
+                   case .number(let estimate) = metadata["requestEstimateTokens"],
+                   let tokens = Int(exactly: estimate), tokens >= 0 {
+                    overheadTokens = max(0, tokens - windowItemTokens)
+                    statistics.contextTokens = tokens
+                }
+                if let measured = transaction.usage?.promptTokens, measured >= 0 {
+                    statistics.contextTokens = measured
+                }
+            }
+            if let snapshot = transaction.snapshot {
+                windowItemTokens = ContextEstimator.itemTokens(snapshot.items)
+                statistics.contextTokens = overheadTokens + windowItemTokens
+            } else if !transaction.contextItems.isEmpty {
+                let added = ContextEstimator.itemTokens(transaction.contextItems)
+                windowItemTokens += added
+                let (sum, overflow) = statistics.contextTokens.addingReportingOverflow(added)
+                statistics.contextTokens = overflow ? Int.max : sum
+            }
             if let turn = transaction.turnID {
                 for item in transaction.contextItems {
                     if case .replay(.functionCall(let call)) = item {
@@ -146,6 +178,42 @@ public final class JSONLSessionStore: SessionStore, @unchecked Sendable {
             return try appendLocked(safe, expecting: revision)
         }
     }
+    public func recordToolModelUsage(_ usage: ModelUsage, turnID: UUID) throws {
+        try locked {
+            let revision = try scanLocked().entries.last?.envelope.revision ?? 0
+            _ = try appendLocked(.init(sessionID: sessionID, turnID: turnID, kind: .toolModelUsage, usage: usage), expecting: revision)
+        }
+    }
+
+    public func usageStatistics() throws -> SessionUsageStatistics {
+        try locked {
+            let history = root.appendingPathComponent("history.jsonl")
+            let summaryURL = root.appendingPathComponent(".usage-summary-v1.json")
+            let stamp = try? fileIdentity(history)
+            if let stamp {
+                if usageSummary?.stamp == stamp, let usageSummary { return usageSummary.statistics }
+                if cache?.fileStamp != stamp,
+                   let _ = try? requireSafe(summaryURL, allowMissing: false),
+                   let data = try? Data(contentsOf: summaryURL),
+                   let saved = try? decoder.decode(UsageSummary.self, from: data),
+                   saved.sessionID == sessionID, saved.stamp == stamp {
+                    usageSummary = saved
+                    return saved.statistics
+                }
+            }
+            // Keep the small summary, without retaining the full scan for a cold conversation.
+            let wasCold = cache == nil
+            defer { if wasCold { cache = nil } }
+            let scan = try scanLocked()
+            if let stamp = scan.fileStamp {
+                let saved = UsageSummary(sessionID: sessionID, stamp: stamp, statistics: scan.statistics)
+                usageSummary = saved
+                try? encoder.encode(saved).write(to: summaryURL, options: [.atomic, .completeFileProtection])
+            }
+            return scan.statistics
+        }
+    }
+
     public func readPageSync(_ query: HistoryQuery) throws -> HistoryPage {
         try locked {
             guard query.sessionID == sessionID else { throw StoreError.wrongSession }

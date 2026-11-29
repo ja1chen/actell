@@ -56,6 +56,22 @@ import ProviderCore
     private var journal: ConversationJournal?
     private var ephemeralEngineStores: [UUID: JSONLSessionStore] = [:]
     private let ephemeralEngineRoot = FileManager.default.temporaryDirectory.appendingPathComponent("ActellAgent-" + UUID().uuidString)
+    @Published private(set) var usageRevisions: [UUID: Int] = [:]
+
+    func usageChanged(in id: UUID) { usageRevisions[id, default: 0] += 1 }
+
+    func usageStore(for id: UUID) throws -> JSONLSessionStore {
+        if let journal { return try journal.engineStore(id) }
+        if let store = ephemeralEngineStores[id] { return store }
+        throw SessionCommandError.unavailableStorage
+    }
+
+    func usageStatistics(for id: UUID) async throws -> SessionUsageStatistics {
+        if isDraft(id) { return .init() }
+        let store = try usageStore(for: id)
+        return try await Task.detached(priority: .utility) { try store.usageStatistics() }.value
+    }
+
     func engineStore(for id: UUID) throws -> JSONLSessionStore {
         saveNow()
         if let journal { return try journal.engineStore(id) }
@@ -363,6 +379,7 @@ import ProviderCore
         do {
             guard canWrite || isDraft(id) else { throw SessionCommandError.unavailableStorage }
             if canWrite { try journal?.delete(id) }
+            usageRevisions.removeValue(forKey: id)
             records.removeAll { $0.id == id }; draftIDs.remove(id); dirtyIDs.remove(id); unloadedIDs.remove(id); pendingRecoveries.removeValue(forKey: id)
         } catch {
             if journal?.unreadableIDs.isEmpty == false {

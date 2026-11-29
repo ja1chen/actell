@@ -26,6 +26,9 @@ struct SettingsView: View {
                     }.accessibilityIdentifier("openMuseConnection")
                 }
                 Section(String(localized: "Data")) {
+                    NavigationLink { AgentUsageView(store: model.sessions) } label: {
+                        HStack(spacing: 12) { itemIcon("chart.bar", .indigo); Text(String(localized: "Usage")) }
+                    }
                     NavigationLink { LocalRecordsView(model: model) } label: {
                         HStack(spacing: 12) { itemIcon("internaldrive", .cyan); Text(String(localized: "Local records")) }
                     }.accessibilityIdentifier("openLocalRecords")

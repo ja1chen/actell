@@ -780,15 +780,9 @@ struct AgentRunServices {
         let scope = (selectedProvider as? PrivateVisionProvider)?.replayScope
             ?? (selectedProvider as? ChatGPTSubscriptionProvider)?.replayScope
         let storage: StoragePolicy = profile?.contextPolicy == .responseChain ? .responseChain : .none
-        // Older OpenRouter/Ollama catalogs used inputTokenLimit for a total window.
-        let reportsTotalWindow = profile?.providerKind == .openRouter || profile?.providerKind == .ollama
-        let inputLimit = reportsTotalWindow ? nil : metadata?.inputTokenLimit
-        let contextLimit = metadata?.contextTokenLimit ?? (reportsTotalWindow ? metadata?.inputTokenLimit : nil)
-        let planning = Self.contextPlanningBudget(default: inputLimit ?? contextLimit ?? ContextBudget.defaultPlanningTokens)
         let config = AgentConfiguration(model: selectedProvider.configuration.defaultModel ?? runSettings.model,
             instructions: Self.systemPrompt(skills: skillSnapshot, language: Locale.preferredLanguages.first ?? "en"), scope: scope, storage: storage,
-            budget: ContextBudget(planningTokens: planning, hardInputTokens: inputLimit, hardContextTokens: contextLimit,
-                outputReserve: limits.maxOutputTokens ?? ContextBudget.defaultOutputReserve), maxOutputTokens: limits.maxOutputTokens,
+            budget: Self.contextBudget(profile: profile, metadata: metadata), maxOutputTokens: limits.maxOutputTokens,
             cacheKey: conversationID.uuidString, maximumInferences: limits.maxTurns)
         let runner: AgentRuntime
         do {
@@ -900,6 +894,15 @@ struct AgentRunServices {
         if remoteRuntime == nil { endRemoteContinuity() }
         cancelRun(message: message, phase: interrupted ? .interrupted : .stopped)
     }
+    static func contextBudget(profile: ProviderProfile?, metadata: DiscoveredModel?) -> ContextBudget {
+        // Older OpenRouter/Ollama catalogs used inputTokenLimit for a total window.
+        let reportsTotalWindow = profile?.providerKind == .openRouter || profile?.providerKind == .ollama
+        let inputLimit = reportsTotalWindow ? nil : metadata?.inputTokenLimit
+        let contextLimit = metadata?.contextTokenLimit ?? (reportsTotalWindow ? metadata?.inputTokenLimit : nil)
+        let planning = Self.contextPlanningBudget(default: inputLimit ?? contextLimit ?? ContextBudget.defaultPlanningTokens)
+        return ContextBudget(planningTokens: planning, hardInputTokens: inputLimit, hardContextTokens: contextLimit,
+                             outputReserve: AgentLimits().maxOutputTokens ?? ContextBudget.defaultOutputReserve)
+    }
     private static func contextPlanningBudget(default value: Int) -> Int {
         #if DEBUG
         if let raw = ProcessInfo.processInfo.environment["ACTELL_CONTEXT_WINDOW"], let override = Int(raw), override >= 256 {
@@ -995,7 +998,11 @@ struct AgentRunServices {
         if activeActionCallID == childCallID { activeActionCallID = nil; publishActivity(.working) }
     }
     private func recordNestedModelUsage(_ usage: ModelUsage, generation token: UUID) {
-        guard generation == token, running else { return }
+        guard generation == token, running, let identity = runIdentity else { return }
+        do {
+            try sessions.usageStore(for: identity.conversationID).recordToolModelUsage(usage, turnID: identity.runID)
+            sessions.usageChanged(in: identity.conversationID)
+        } catch { storageWarning = String(localized: "Could not save model usage.") }
         mutate { record in
             if let total = usage.totalTokens { record.reportedTokens += max(0, total) }
         }
@@ -1115,6 +1122,11 @@ struct AgentRunServices {
     private func record(_ text: String, generation token: UUID) { guard generation == token, running else { return }; status = text; log(text) }
     private func observe(_ event: AgentRuntimeEvent, generation token: UUID) {
         guard generation == token, running, let identity = runIdentity, sessions.accepts(identity) else { return }
+        switch event {
+        case .responseCommitted, .compactionCompleted, .toolCompleted, .inferenceStarted, .resyncRequired:
+            sessions.usageChanged(in: identity.conversationID)
+        default: break
+        }
         if case .toolCompleted(let call, let result) = event {
             recordToolResult(call, result: result, generation: token)
             // This event follows AgentKit's durable commit. The earlier host
