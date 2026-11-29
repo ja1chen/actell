@@ -58,8 +58,9 @@ Run `actell --list` to confirm the tools enabled in the current session.
 
 ### Device tools
 
-- `observe`: `{"mode": "accessibility" | "screenshot" | "both", "save_image_path": "<optional>", "description": "<optional>"}`
+- `observe`: `{"mode": "accessibility" | "screenshot" | "both", "pid": <optional positive int>, "save_image_path": "<optional>", "description": "<optional>"}`
   - Prefer `"accessibility"` when structured UI text and frames are sufficient; use `"screenshot"` or `"both"` when visual layout is required.
+  - Optional `"pid"` targets a known app PID directly (bypassing display-center hit-test). Scripts that capture a PID from `launch_app` or an initial center-hit `observe` can pass `"pid"` on subsequent polls, and omit it to re-verify the foreground app if an explicit-PID read fails.
   - When an image is captured, the host writes it under the conversation workspace (or `save_image_path`) and returns `image_path` and `image_mime_type`.
   - Coordinate space follows the latest `observe`: use AX logical points inside `input_coordinates.bounds` for `accessibility` mode, and screenshot pixels (`width` x `height`) when an image is included. Each `observe` replaces the previous coordinate reference; consecutive taps reuse the latest observation.
 - `tap`: `{"x": <number>, "y": <number>, "description": "<short public label>"}`

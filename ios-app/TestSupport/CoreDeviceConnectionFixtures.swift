@@ -17,10 +17,16 @@ import ProviderCore
     var activationError: AppError?
     var launchPID: Int32 = 7001
     var fallbackPIDs: [Int32?] = []
+    var explicitSnapshotPIDs: [Int32] = []
     var accessibilityData: Data?
     var accessibilityError: Error?
     func agentAccessibilityObservation(owner: UUID, session: UUID, fallbackPID: Int32?) async throws -> Data? {
         fallbackPIDs.append(fallbackPID)
+        if let accessibilityError { throw accessibilityError }
+        return accessibilityData
+    }
+    func agentAccessibilitySnapshot(owner: UUID, session: UUID, pid: Int32) async throws -> Data? {
+        explicitSnapshotPIDs.append(pid)
         if let accessibilityError { throw accessibilityError }
         return accessibilityData
     }

@@ -139,6 +139,12 @@ final class ActellCommandBridgeTests: XCTestCase {
         XCTAssertEqual((axData["accessibility"] as? [String: Any])?["status"] as? String, "available")
         XCTAssertNil(axData["image_path"])
 
+        // Optional explicit pid forwards directly to explicit-PID observation and preserves logical tap coordinates.
+        let pidResp = await adapter.handle(tool: "observe", payloadJSON: #"{"mode":"accessibility","pid":4242}"#)
+        XCTAssertEqual(pidResp.exitCode, 0, pidResp.stdoutJSON)
+        let recordedPIDs = await bridge.recordedAccessibilityPIDs
+        XCTAssertEqual(recordedPIDs, [nil, 4242])
+
         // Consecutive taps without re-observing.
         let tap1 = await adapter.handle(tool: "tap", payloadJSON: #"{"x":100.5,"y":200.5,"description":"Tap tile 1"}"#)
         let tap2 = await adapter.handle(tool: "tap", payloadJSON: #"{"x":220.5,"y":200.5,"description":"Tap tile 2"}"#)
@@ -146,6 +152,12 @@ final class ActellCommandBridgeTests: XCTestCase {
         XCTAssertEqual(tap2.exitCode, 0, tap2.stdoutJSON)
         let tapCount = await bridge.recordedTaps.count
         XCTAssertEqual(tapCount, 2)
+
+        // Invalid pid values fail validation cleanly.
+        let badPID = await adapter.handle(tool: "observe", payloadJSON: #"{"mode":"accessibility","pid":0}"#)
+        XCTAssertEqual(badPID.exitCode, 2, badPID.stdoutJSON)
+        let boolPID = await adapter.handle(tool: "observe", payloadJSON: #"{"mode":"accessibility","pid":true}"#)
+        XCTAssertEqual(boolPID.exitCode, 2, boolPID.stdoutJSON)
 
         // Screenshot observe saves image to workspace file and returns image_path.
         let imgResp = await adapter.handle(tool: "observe", payloadJSON: #"{"mode":"screenshot","save_image_path":"shot.png"}"#)
@@ -325,6 +337,7 @@ private struct SyntheticHostBridge: CommandHostBridge {
 
 private actor SyntheticAXDeviceBridge: DeviceBridge {
     var recordedTaps: [(Int, Int)] = []
+    var recordedAccessibilityPIDs: [Int32?] = []
     private var failNextTap = false
     private let snapshot = InputDisplaySnapshot(
         context: "synthetic:1",
@@ -344,9 +357,13 @@ private actor SyntheticAXDeviceBridge: DeviceBridge {
     }
     func screenshot() async throws -> FrameImage { try await demo.screenshot() }
     func accessibilityObservation() async throws -> Data? {
+        try await accessibilityObservation(pid: nil)
+    }
+    func accessibilityObservation(pid: Int32?) async throws -> Data? {
+        recordedAccessibilityPIDs.append(pid)
         let payload: [String: Any] = [
             "status": "available",
-            "application": ["bundleId": "com.duolingo.DuolingoMobile", "pid": 1234],
+            "application": ["bundleId": "com.duolingo.DuolingoMobile", "pid": Int(pid ?? 1234)],
             "nodes": [
                 ["nodeId": "n1", "label": "I", "visible": true, "traits": "1", "frame": ["x": 40, "y": 480, "width": 80, "height": 40]]
             ]

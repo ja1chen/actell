@@ -25,6 +25,7 @@ protocol DeviceBridge: Sendable {
     func authorizeTaskInput(imageID: String) async throws
     func screenshot() async throws -> FrameImage
     func accessibilityObservation() async throws -> Data?
+    func accessibilityObservation(pid: Int32?) async throws -> Data?
     func validateRemoteObservation(_ frame: FrameImage) async throws
     func tap(x: Int, y: Int, imageID: String) async throws
     func drag(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMS: Int, imageID: String) async throws
@@ -40,6 +41,10 @@ protocol DeviceBridge: Sendable {
 
 extension DeviceBridge {
     func accessibilityObservation() async throws -> Data? { nil }
+    func accessibilityObservation(pid: Int32?) async throws -> Data? {
+        guard pid == nil else { return nil }
+        return try await accessibilityObservation()
+    }
     func finishRemoteRun() async { await stop() }
     func inputDisplaySnapshot() async throws -> InputDisplaySnapshot { throw RemoteRPCError("geometry_unavailable", "Current input display geometry is unavailable") }
     func authorizeIndependentInput(_ snapshot: InputDisplaySnapshot, authorizationID: String) async throws { throw RemoteRPCError("geometry_unavailable", "Independent input is unavailable on this route") }

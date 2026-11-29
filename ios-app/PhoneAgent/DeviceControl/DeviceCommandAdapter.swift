@@ -96,6 +96,20 @@ actor DeviceCommandAdapter {
             saveImagePath = path
         }
 
+        var explicitPID: Int32?
+        if let rawPID = parameters["pid"], !(rawPID is NSNull) {
+            guard let number = rawPID as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  Double(truncating: number).rounded() == Double(truncating: number) else {
+                throw AppError.invalid("observe.pid must be a positive integer.")
+            }
+            let value = number.int64Value
+            guard value >= 1 && value <= Int64(Int32.max) else {
+                throw AppError.invalid("observe.pid must be between 1 and \(Int32.max).")
+            }
+            explicitPID = Int32(value)
+        }
+
         var forwarded: [String: Any] = [:]
         if let description = parameters["description"] as? String {
             forwarded["description"] = description
@@ -104,7 +118,8 @@ actor DeviceCommandAdapter {
             name: "screenshot",
             parameters: forwarded,
             callID: callID,
-            observationModeOverride: mode
+            observationModeOverride: mode,
+            explicitAccessibilityPID: explicitPID
         )
         var data: [String: Any]
         if let parsed = try? JSONSerialization.jsonObject(with: Data(outcome.content.utf8)) as? [String: Any] {

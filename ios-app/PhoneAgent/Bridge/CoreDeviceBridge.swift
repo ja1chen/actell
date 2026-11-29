@@ -40,6 +40,7 @@ enum CoreDeviceAdmissionError: LocalizedError {
     func agentDragWithGeometry(owner: UUID, session: UUID, fromX: UInt16, fromY: UInt16, toX: UInt16, toY: UInt16, durationMS: UInt16, geometry: String, validate: () throws -> Void) async throws
     func agentApplications(owner: UUID, session: UUID) async throws -> Data
     func agentAccessibilityObservation(owner: UUID, session: UUID, fallbackPID: Int32?) async throws -> Data?
+    func agentAccessibilitySnapshot(owner: UUID, session: UUID, pid: Int32) async throws -> Data?
     @discardableResult func agentSystemAction(owner: UUID, session: UUID, name: String, text: String, arguments: [String], validate: () throws -> Void) async throws -> NativeApplicationLaunch?
     func canActivateApplication(owner: UUID, session: UUID) -> Bool
     func retainConnection(owner: UUID)
@@ -52,6 +53,7 @@ enum CoreDeviceAdmissionError: LocalizedError {
 
 extension CoreDeviceControlConnection {
     func agentAccessibilityObservation(owner: UUID, session: UUID, fallbackPID: Int32?) async throws -> Data? { nil }
+    func agentAccessibilitySnapshot(owner: UUID, session: UUID, pid: Int32) async throws -> Data? { nil }
     func finishRemoteAgent(owner: UUID, session: UUID, retentionGeneration: UUID?) { releaseAgent(owner: owner, session: session) }
     func agentInputGeometry(owner: UUID, session: UUID) async throws -> NativeInputDisplayGeometry { throw RemoteRPCError("geometry_unavailable", "Current input display geometry is unavailable") }
 
@@ -80,6 +82,9 @@ extension CoreDeviceControlConnection {
 extension DeviceControlCoordinator: CoreDeviceControlConnection {
     func agentAccessibilityObservation(owner: UUID, session: UUID, fallbackPID: Int32?) async throws -> Data? {
         try await agentOperation(owner: owner, session: session) { try await $0.accessibilitySnapshotAtCenter(fallbackPID: fallbackPID) }
+    }
+    func agentAccessibilitySnapshot(owner: UUID, session: UUID, pid: Int32) async throws -> Data? {
+        try await agentOperation(owner: owner, session: session) { try await $0.accessibilitySnapshot(pid: pid) }
     }
     func agentInputGeometry(owner: UUID, session: UUID) async throws -> NativeInputDisplayGeometry {
         try await agentOperation(owner: owner, session: session) { services in
@@ -351,6 +356,12 @@ private final class CoreDeviceRunFence: @unchecked Sendable {
         let id = UUID().uuidString
         imageID = id; approvedImageID = nil
         return FrameImage(id: id, png: png, width: width, height: height, capturedAt: Date(), isDemo: false, remoteGeometryToken: geometryToken)
+    }
+    func accessibilityObservation(pid: Int32?) async throws -> Data? {
+        guard let pid else { return try await accessibilityObservation() }
+        try await prepareConnection()
+        let session = try requireSession()
+        return try await perform { try await flow.agentAccessibilitySnapshot(owner: owner, session: session, pid: pid) }
     }
     func accessibilityObservation() async throws -> Data? {
         try await prepareConnection()

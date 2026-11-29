@@ -142,7 +142,8 @@ actor ActionCoordinator {
         self.diagnostics = diagnostics
     }
     func execute(name: String, parameters p: [String: Any], callID: String,
-                 observationModeOverride: ScreenInformationMode? = nil) async throws -> ToolOutcome {
+                 observationModeOverride: ScreenInformationMode? = nil,
+                 explicitAccessibilityPID: Int32? = nil) async throws -> ToolOutcome {
         try checkActive()
         let isInput = ["tap", "drag", "home", "launch_app", "type_text"].contains(name)
         if isInput {
@@ -192,7 +193,7 @@ actor ActionCoordinator {
             }
             if mode.includesAccessibility {
                 try checkActive()
-                let observation = try await readAccessibility()
+                let observation = try await readAccessibility(pid: remoteCallInFlight ? nil : explicitAccessibilityPID)
                 metadata["accessibility"] = observation
                 if let image, observation["status"] as? String == "available" {
                     metadata["accessibility_mapping"] = try await accessibilityPixelMapping(image)
@@ -387,9 +388,9 @@ actor ActionCoordinator {
         }
         return selected
     }
-    private func readAccessibility() async throws -> [String: Any] {
+    private func readAccessibility(pid: Int32? = nil) async throws -> [String: Any] {
         do {
-            guard let data = try await bridge.accessibilityObservation() else { return ["status": "unavailable", "reason": "unsupported_route"] }
+            guard let data = try await bridge.accessibilityObservation(pid: pid) else { return ["status": "unavailable", "reason": "unsupported_route"] }
             guard data.count <= 512 * 1024 else { return ["status": "unavailable", "reason": "output_limit"] }
             guard let observation = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   observation["status"] as? String == "available", observation["nodes"] is [[String: Any]] else {

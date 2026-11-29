@@ -80,6 +80,9 @@ import ProviderCore
         flow.accessibilityError = nil
         _ = try await bridge.accessibilityObservation()
         XCTAssertNil(flow.fallbackPIDs.last!, "selection_changed must clear stale fallback PID")
+        // Explicit PID observation calls the single-responsibility explicit snapshot primitive directly.
+        _ = try await bridge.accessibilityObservation(pid: 8888)
+        XCTAssertEqual(flow.explicitSnapshotPIDs, [8888])
         await bridge.stop()
     }
 
