@@ -9,7 +9,7 @@ import OSLog
 @MainActor private enum AgentActivityTrace {
     private static let logger = Logger(subsystem: "com.ja1chen.PhoneAgent", category: "ActivityLifecycle")
     static func record(_ event: String) {
-        logger.info("\(event, privacy: .public)")
+        if BusinessConsoleLog.enabled { logger.info("\(event, privacy: .public)") }
         BackgroundExecutionTrace.record(event)
     }
 }

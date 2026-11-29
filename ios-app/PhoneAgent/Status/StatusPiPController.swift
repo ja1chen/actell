@@ -158,9 +158,19 @@ extension AVPictureInPictureController: StatusPiPControlling {
     @Published private(set) var pipState: BackgroundDriverState = .idle
     @Published private(set) var message = String(localized: "Status card is off by default")
     @Published var previewEnabled = false
-    let displayLayer = AVSampleBufferDisplayLayer()
-    private let renderSynchronizer = AVSampleBufferRenderSynchronizer()
-    private let videoReceiver: AVSampleBufferVideoRenderer.Receiver
+    @Published private(set) var displayLayerMounted = false
+    private var backingDisplayLayer: AVSampleBufferDisplayLayer?
+    var displayLayer: AVSampleBufferDisplayLayer {
+        if let backingDisplayLayer { return backingDisplayLayer }
+        let layer = AVSampleBufferDisplayLayer()
+        layer.videoGravity = .resizeAspect
+        backingDisplayLayer = layer
+        return layer
+    }
+    var hasDisplayLayer: Bool { backingDisplayLayer != nil }
+    var isRenderSynchronizerRunning: Bool { (renderSynchronizer?.rate ?? 0) > 0 }
+    private var renderSynchronizer: AVSampleBufferRenderSynchronizer?
+    private var videoReceiver: AVSampleBufferVideoRenderer.Receiver?
     let supported: Bool
     let backgroundModeConfigured = (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []).contains("audio")
     private let registry: BackgroundExecutionRegistry
@@ -193,10 +203,6 @@ extension AVPictureInPictureController: StatusPiPControlling {
         self.registry = registry; self.audioPlayback = audioPlayback ?? SilentTaskAudioPlayback()
         self.supported = supported ?? AVPictureInPictureController.isPictureInPictureSupported()
         self.audioSession = audioSession; self.controllerFactory = controllerFactory
-        displayLayer.videoGravity = .resizeAspect
-        renderSynchronizer.delaysRateChangeUntilHasSufficientMediaData = false
-        renderSynchronizer.setRate(1, time: .zero)
-        videoReceiver = renderSynchronizer.sampleBufferReceiver(adding: displayLayer.sampleBufferRenderer)
         super.init()
         self.audioPlayback.onStopped = { [weak self] in
             guard let self, let token = self.audioToken else { return }
@@ -223,7 +229,7 @@ extension AVPictureInPictureController: StatusPiPControlling {
         policy.setRunning(next.contains(.pictureInPicture))
         if !next.contains(.audio) { stopAudio(); audioAttempted = false }
         else if !old.contains(.audio) { audioAttempted = false }
-        if !next.contains(.pictureInPicture) { stop(); pipAttempted = false; previewEnabled = false }
+        if !next.contains(.pictureInPicture) { previewEnabled = false; stop(); pipAttempted = false }
         else if !old.contains(.pictureInPicture) { pipAttempted = false }
         reconcile()
     }
@@ -266,6 +272,7 @@ extension AVPictureInPictureController: StatusPiPControlling {
         // Creating another content source here can invalidate AVKit's layer/player association.
         guard retiredControllers.isEmpty else { return }
         previewEnabled = true
+        syncDisplayLayerMount()
         if controller == nil { makeController() }
         if sessionToken == nil, sessionTask == nil, !pipAttempted, foreground { prepareSession() }
         guard sessionToken != nil, sessionTask == nil else { return }
@@ -314,14 +321,17 @@ extension AVPictureInPictureController: StatusPiPControlling {
     }
     func setPreviewEnabled(_ value: Bool) {
         previewEnabled = value
+        syncDisplayLayerMount()
         if value {
             render()
         } else {
             stop()
+            guard let receiver = videoReceiver else { return }
             Task { [weak self] in
                 guard let self, !self.previewEnabled else { return }
-                await self.videoReceiver.flush(removingDisplayedImage: true)
+                await receiver.flush(removingDisplayedImage: true)
                 if self.previewEnabled { self.render() }
+                else { self.syncDisplayLayerMount() }
             }
         }
     }
@@ -354,6 +364,7 @@ extension AVPictureInPictureController: StatusPiPControlling {
             } else { current.detachDelegate() }
         }
         retired = nil
+        syncDisplayLayerMount()
         // Invalidate ownership before notifying observers, which may synchronously change demands.
         if let oldSession { audioSession.release(oldSession) }
         if let old { registry.revoke(old) }
@@ -370,14 +381,47 @@ extension AVPictureInPictureController: StatusPiPControlling {
         retiredControllers[identity]?.detachDelegate()
         retiredControllers.removeValue(forKey: identity)
         retirementTasks.removeValue(forKey: identity)?.cancel()
+        syncDisplayLayerMount()
         // Do not issue stop again from didStop or reuse the layer inside AVKit's callback turn.
         Task { @MainActor [weak self] in self?.reconcile() }
+    }
+    private var shouldMountDisplayLayer: Bool {
+        previewEnabled || controller != nil || !retiredControllers.isEmpty
+    }
+    private func syncDisplayLayerMount() {
+        let needed = shouldMountDisplayLayer
+        if displayLayerMounted != needed { displayLayerMounted = needed }
+        if !needed { renderSynchronizer?.setRate(0, time: .invalid) }
+    }
+    private func ensureVideoReceiver() -> AVSampleBufferVideoRenderer.Receiver {
+        let synchronizer: AVSampleBufferRenderSynchronizer
+        if let existing = renderSynchronizer {
+            synchronizer = existing
+        } else {
+            let created = AVSampleBufferRenderSynchronizer()
+            created.delaysRateChangeUntilHasSufficientMediaData = false
+            renderSynchronizer = created
+            synchronizer = created
+        }
+        let receiver: AVSampleBufferVideoRenderer.Receiver
+        if let existing = videoReceiver {
+            receiver = existing
+        } else {
+            let created = synchronizer.sampleBufferReceiver(adding: displayLayer.sampleBufferRenderer)
+            videoReceiver = created
+            receiver = created
+        }
+        if synchronizer.rate == 0 {
+            synchronizer.setRate(1, time: .zero)
+        }
+        return receiver
     }
     private func render() {
         do {
             let sample = try StatusFrameRenderer.sample(for: snapshot)
-            videoReceiver.flush()
-            _ = videoReceiver.enqueueImmediately(sample)
+            let receiver = ensureVideoReceiver()
+            receiver.flush()
+            _ = receiver.enqueueImmediately(sample)
             controller?.invalidatePlaybackState()
         } catch { message = String(localized: "Could not create the status image") }
     }

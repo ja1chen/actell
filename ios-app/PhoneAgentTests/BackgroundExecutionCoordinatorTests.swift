@@ -104,9 +104,16 @@ import CoreLocation
     func testPiPPreviewAndStopNeverRevokeAudio() async {
         let registry = BackgroundExecutionRegistry(), audio = CountingBackgroundAudio()
         let media = StatusPiPController(registry: registry, audioPlayback: audio)
+        XCTAssertFalse(media.displayLayerMounted); XCTAssertFalse(media.hasDisplayLayer); XCTAssertFalse(media.isRenderSynchronizerRunning)
         media.setDemand([.audio])
         for _ in 0..<30 { await Task.yield() }
-        media.setPreviewEnabled(true); media.stop(); media.setPreviewEnabled(false)
+        XCTAssertFalse(media.displayLayerMounted); XCTAssertFalse(media.hasDisplayLayer); XCTAssertFalse(media.isRenderSynchronizerRunning)
+        media.setPreviewEnabled(true)
+        XCTAssertTrue(media.displayLayerMounted); XCTAssertTrue(media.hasDisplayLayer); XCTAssertTrue(media.isRenderSynchronizerRunning)
+        media.stop()
+        XCTAssertTrue(media.displayLayerMounted); XCTAssertTrue(media.isRenderSynchronizerRunning)
+        media.setPreviewEnabled(false)
+        XCTAssertFalse(media.displayLayerMounted); XCTAssertFalse(media.isRenderSynchronizerRunning)
         XCTAssertTrue(media.audioActive); XCTAssertEqual(registry.effectiveSources(allowed: [.audio, .pictureInPicture]), [.audio])
         media.setDemand([]); XCTAssertFalse(registry.active)
     }
@@ -264,7 +271,9 @@ import CoreLocation
         media.failedToStartPictureInPicture(ObjectIdentifier(first))
         XCTAssertTrue(media.active); XCTAssertTrue(registry.active)
         media.setDemand([])
+        XCTAssertTrue(media.displayLayerMounted, "display layer must remain mounted until retiring PiP stops")
         second.isPictureInPictureActive = false; media.didStopPictureInPicture(ObjectIdentifier(second))
+        XCTAssertFalse(media.displayLayerMounted); XCTAssertFalse(media.isRenderSynchronizerRunning)
         await session.drain()
     }
 

@@ -518,7 +518,7 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
                 let details = backend.lastAccessibilityDiagnostic.map { " " + $0.logFields } ?? ""
                 let event = "accessibility.failed stage=\(stage) cause=\(cause) connectionRetained=true" + details
                 BackgroundExecutionTrace.record(event)
-                NSLog("%@", event)
+                if BusinessConsoleLog.enabled { NSLog("%@", event) }
                 throw error
             }
             if error is CancellationError || (error as? CoreDeviceControlError) != nil {

@@ -36,9 +36,11 @@ import Darwin
                 .preferredColorScheme(testColorScheme)
                 // A covered backing layer supplies AVKit without occupying the UI.
                 .background(alignment: .bottom) {
-                    StatusSampleBufferView(displayLayer: statusPiP.displayLayer)
-                        .frame(width: 320, height: 180)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    if statusPiP.displayLayerMounted {
+                        StatusSampleBufferView(displayLayer: statusPiP.displayLayer)
+                            .frame(width: 320, height: 180)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
                 }
                 .task {
                     #if DEBUG

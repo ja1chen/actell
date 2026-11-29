@@ -40,7 +40,7 @@ final class USBDiagnosticsLog: @unchecked Sendable {
         SDK=\(value("DTSDKName")) XcodeBuild=\(value("DTXcodeBuild"))
         localNetworkUsageDescriptionPresent=\(!purpose.isEmpty && purpose != "unknown") (not permission status)
         target=192.168.7.1:28766 expectedPhone=192.168.7.2/24 binding=explicitInterfaceFromLocalIPv4 peerToPeer=false protocol=usb-input noPSK
-        Times are UTC plus monotonic elapsed seconds. Copy buffer is process-local; events also appear in OSLog category USBNetwork.
+        Times are UTC plus monotonic elapsed seconds. Copy buffer is process-local; console logging uses OSLog category USBNetwork when enabled.
         Interface inventory shows USB-subnet/link-local IPv4; other IPs are redacted. No MAC/SSID/IPv6 or command/screen/model payloads.
         Default/wired path monitors describe system paths, not proof of USB TCP reachability.
         """
@@ -57,7 +57,7 @@ final class USBDiagnosticsLog: @unchecked Sendable {
             if rows.count > capacity { dropped += rows.count - capacity; rows.removeFirst(rows.count - capacity) }
             return line
         }
-        if console { logger.notice("\(line, privacy: .public)") }
+        if console && BusinessConsoleLog.enabled { logger.notice("\(line, privacy: .public)") }
     }
     func report() -> String {
         lock.withLock {

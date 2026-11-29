@@ -34,6 +34,7 @@ struct StatusSampleBufferView: UIViewRepresentable {
     let displayLayer: AVSampleBufferDisplayLayer
     func makeUIView(context: Context) -> StatusLayerView { StatusLayerView(displayLayer: displayLayer) }
     func updateUIView(_ view: StatusLayerView, context: Context) { view.setNeedsLayout() }
+    static func dismantleUIView(_ view: StatusLayerView, coordinator: ()) { view.detachLayer() }
 }
 final class StatusLayerView: UIView {
     private let displayLayer: AVSampleBufferDisplayLayer
@@ -44,6 +45,9 @@ final class StatusLayerView: UIView {
         isUserInteractionEnabled = false
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    func detachLayer() {
+        if displayLayer.superlayer === layer { displayLayer.removeFromSuperlayer() }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)

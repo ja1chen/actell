@@ -660,22 +660,30 @@ private struct MessageInput: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.parent = self
-        if view.text != text, view.markedTextRange == nil { view.text = text }
-        view.isEditable = !disabled
-        view.isUserInteractionEnabled = !disabled
         let coordinator = context.coordinator
+        coordinator.parent = self
+        if view.text != text, view.markedTextRange == nil { view.text = text }
+        if view.isFirstResponder && (!focused || disabled) {
+            // Disabling an editing UITextView synchronously resigns its focus.
+            // Finish the SwiftUI update before UIKit changes the responder chain.
+            DispatchQueue.main.async { [weak view] in
+                guard let view, !coordinator.parent.focused || coordinator.parent.disabled else { return }
+                if view.isFirstResponder { view.resignFirstResponder() }
+                coordinator.parent.applyEditability(to: view)
+            }
+            return
+        }
+        applyEditability(to: view)
         if focused && !disabled && !view.isFirstResponder {
             DispatchQueue.main.async { [weak view] in
                 guard coordinator.parent.focused, !coordinator.parent.disabled, view?.window != nil else { return }
                 view?.becomeFirstResponder()
             }
-        } else if (!focused || disabled) && view.isFirstResponder {
-            DispatchQueue.main.async { [weak view] in
-                guard !coordinator.parent.focused || coordinator.parent.disabled else { return }
-                view?.resignFirstResponder()
-            }
         }
+    }
+    private func applyEditability(to view: UITextView) {
+        view.isEditable = !disabled
+        view.isUserInteractionEnabled = !disabled
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }

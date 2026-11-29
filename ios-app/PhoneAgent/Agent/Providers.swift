@@ -465,10 +465,16 @@ enum LLMDiagnostics {
         return environmentValue == "1"
         #endif
     }
-    static func emit(_ line: String) { logger.error("\(jsonRecord(line, level: "error"), privacy: .public)") }
-    static func warning(_ line: String) { logger.warning("\(jsonRecord(line, level: "warning"), privacy: .public)") }
+    static func emit(_ line: String) {
+        guard BusinessConsoleLog.enabled else { return }
+        logger.error("\(jsonRecord(line, level: "error"), privacy: .public)")
+    }
+    static func warning(_ line: String) {
+        guard BusinessConsoleLog.enabled else { return }
+        logger.warning("\(jsonRecord(line, level: "warning"), privacy: .public)")
+    }
     static func verbose(_ line: @autoclosure () -> String) {
-        guard verboseEnabled else { return }
+        guard BusinessConsoleLog.enabled, verboseEnabled else { return }
         let value = jsonRecord(line(), level: "info")
         logger.info("\(value, privacy: .public)")
     }
@@ -510,7 +516,7 @@ enum LLMDiagnostics {
         } catch {
             warning("[LLM] attempt=\(attempt.uuidString) stage=event.raw.save error=DiagnosticStorageFailure code=\((error as NSError).code)")
         }
-        guard let line = eventDetail(payload, attempt: attempt) else { return }
+        guard BusinessConsoleLog.enabled, let line = eventDetail(payload, attempt: attempt) else { return }
         logger.info("\(line, privacy: .public)")
     }
     /// Inbound JSON before provider normalization, with only credentials removed.

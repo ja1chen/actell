@@ -7,6 +7,7 @@ private let activityLogger = Logger(subsystem: "com.ja1chen.PhoneAgent", categor
 
 /// This observes configuration evaluation, not whether the user saw the view.
 private func traceActivityContext(_ context: ActivityViewContext<AgentActivityAttributes>, destination: String) {
+    guard BusinessConsoleLog.enabled else { return }
     activityLogger.info("activity.widgetEvaluated destination=\(destination, privacy: .public) id=\(context.activityID, privacy: .public) run=\(context.attributes.runID.uuidString, privacy: .public) phase=\(context.state.phase.rawValue, privacy: .public) operation=\(context.state.operation?.rawValue ?? "none", privacy: .public) tools=\(context.state.completedTools) stale=\(context.isStale) contentTime=\(context.state.updatedAt.timeIntervalSince1970)")
 }
 

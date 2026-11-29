@@ -4,6 +4,10 @@ The agent retrieves evidence itself. Copy Diagnostic Log is an optional manual
 fallback, not the default prerequisite for investigation. Its output is not
 automatically delivered to the agent.
 
+To capture Muse admission events in the Xcode console, enable
+`ACTELL_BUSINESS_LOGS=1` in the scheme's Run environment before launching the
+app. The local Muse diagnostic report remains available with console logging off.
+
 Prefer native interfaces in this order:
 
 1. Existing structured app/test logs and Xcode `.xcresult` console logs through

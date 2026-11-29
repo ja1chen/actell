@@ -246,7 +246,10 @@ impl Media {
         };
         if config.1 != negotiated.ssrc { return Err(fail()); }
         let (feedback_port, _, receiver_ssrc) = config;
-        eprintln!("CoreDevice video feedback negotiated port={feedback_port} receiver={receiver_ssrc} sender={}", negotiated.ssrc);
+        let log_video = geometry_probe || std::env::var("ACTELL_BUSINESS_LOGS").as_deref() == Ok("1");
+        if log_video {
+            eprintln!("CoreDevice video feedback negotiated port={feedback_port} receiver={receiver_ssrc} sender={}", negotiated.ssrc);
+        }
         // Refresh outside the receiver: service latency must not block RTP/ACKs.
         // Each frame carries a snapshot, validated against that frame's SPS.
         mailbox.begin_stream();
@@ -328,7 +331,7 @@ impl Media {
                                         }
                                     },
                                     HevcDepacketizerEvent::Discontinuity(reason) => {
-                                        if discontinuity_logs < 8 {
+                                        if log_video && discontinuity_logs < 8 {
                                             eprintln!("CoreDevice video discontinuity {reason:?} seq={} ts={} marker={}", packet.sequence_number, packet.timestamp, packet.marker);
                                             discontinuity_logs += 1;
                                         }

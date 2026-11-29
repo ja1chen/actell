@@ -44,7 +44,9 @@ import OSLog
         events.append(event)
         events = Array(events.suffix(capacity))
         // OSLog is a second channel if protected storage or disk writes fail.
-        logger.notice("stage=\(stage, privacy: .public) diagnostic=\(event.diagnosticID ?? "-", privacy: .public) run=\(event.run ?? "-", privacy: .public) code=\(code ?? "-", privacy: .public) state=\(String(describing: state), privacy: .public)")
+        if BusinessConsoleLog.enabled {
+            logger.notice("stage=\(stage, privacy: .public) diagnostic=\(event.diagnosticID ?? "-", privacy: .public) run=\(event.run ?? "-", privacy: .public) code=\(code ?? "-", privacy: .public) state=\(String(describing: state), privacy: .public)")
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             var directory = url.deletingLastPathComponent()
@@ -57,7 +59,9 @@ import OSLog
     private func recordStorageError(_ error: Error) {
         let native = error as NSError
         storageError = "\(native.domain):\(native.code)"
-        logger.error("diagnostics storage failure=\(self.storageError ?? "unknown", privacy: .public)")
+        if BusinessConsoleLog.enabled {
+            logger.error("diagnostics storage failure=\(self.storageError ?? "unknown", privacy: .public)")
+        }
     }
     func report() -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; encoder.dateEncodingStrategy = .iso8601

@@ -8,6 +8,7 @@ import os
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
+PROJECT_OBJECT_VERSION = 77
 objects = {}
 
 
@@ -112,7 +113,8 @@ def configs(name, settings):
     ids = []
     for configuration in ("Debug", "Release"):
         s = dict(settings)
-        s.update(SWIFT_OPTIMIZATION_LEVEL="-Onone" if configuration == "Debug" else "-O",
+        s.update(DEBUG_INFORMATION_FORMAT="dwarf" if configuration == "Debug" else "dwarf-with-dsym",
+                 SWIFT_OPTIMIZATION_LEVEL="-Onone" if configuration == "Debug" else "-O",
                  # Match SPM's Debug architecture for a concrete simulator.
                  # A generic destination still builds all supported architectures.
                  ONLY_ACTIVE_ARCH="YES" if configuration == "Debug" else "NO")
@@ -297,11 +299,12 @@ def generate():
                   CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES", COPY_PHASE_STRIP="NO", GCC_C_LANGUAGE_STANDARD="gnu17")
     project = add("Project", "PBXProject", attributes=dict(LastUpgradeCheck="2700", BuildIndependentTargetsInParallel="YES"),
                   buildConfigurationList=configs("Project", common), compatibilityVersion="Xcode 16.0", developmentRegion="en",
+                  preferredProjectObjectVersion=PROJECT_OBJECT_VERSION,
                   hasScannedForEncodings=0, knownRegions=["en", "zh-Hans", "Base"], mainGroup=main_group, productRefGroup=products_group,
                   projectDirPath="", projectRoot="", targets=targets, packageReferences=packages)
     path = ROOT / "PhoneAgent.xcodeproj"
     path.mkdir(exist_ok=True)
-    (path / "project.pbxproj").write_text(serialize_project(dict(archiveVersion=1, classes={}, objectVersion=77, objects=objects, rootObject=project), path.stem))
+    (path / "project.pbxproj").write_text(serialize_project(dict(archiveVersion=1, classes={}, objectVersion=PROJECT_OBJECT_VERSION, objects=objects, rootObject=project), path.stem))
     workspace = path / "project.xcworkspace"
     workspace.mkdir(exist_ok=True)
     (workspace / "contents.xcworkspacedata").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version="1.0"><FileRef location="self:"></FileRef></Workspace>\n')
@@ -321,7 +324,7 @@ def generate():
     <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">{app}</BuildActionEntry>
   </BuildActionEntries></BuildAction>
   <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="NO"><Testables><TestableReference skipped="NO">{tests}</TestableReference><TestableReference skipped="NO">{ui_tests}</TestableReference></Testables><EnvironmentVariables><EnvironmentVariable key="PHONEAGENT_ISOLATED_TESTS" value="1" isEnabled="YES"/></EnvironmentVariables></TestAction>
-  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" allowLocationSimulation="NO"><BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable></LaunchAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" allowLocationSimulation="NO"><BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable><EnvironmentVariables><EnvironmentVariable key="ACTELL_BUSINESS_LOGS" value="1" isEnabled="NO"/></EnvironmentVariables></LaunchAction>
   <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"><BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable></ProfileAction>
   <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
 </Scheme>

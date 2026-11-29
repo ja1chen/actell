@@ -3,6 +3,8 @@ import Foundation
 import CCoreDeviceBackend
 import Darwin
 
+private let videoConsoleLoggingEnabled = ProcessInfo.processInfo.environment["ACTELL_BUSINESS_LOGS"] == "1"
+
 /// Fixed, payload-free timings. The observer is inherited by child Tasks; spans
 /// capture it explicitly before crossing decoder queues. No wall-clock subtraction.
 public enum NativePerformanceTrace {
@@ -361,10 +363,14 @@ public struct NativeInputDisplayGeometry: Sendable {
         freshFrameWait.end(succeeded: false)
         var status = coredevice_video_status()
         let code = coredevice_backend_video_get_status(token, &status)
-        NSLog("CoreDevice screenshot timeout status=%d datagrams=%llu rtp=%llu rejected=%llu frames=%llu discontinuities=%llu overflows=%llu refreshes=%llu sourcePort=%llu", code, status.datagrams, status.rtp, status.rejected, status.frames, status.discontinuities, status.overflows, status.refreshes, status.source_port)
+        if videoConsoleLoggingEnabled {
+            NSLog("CoreDevice screenshot timeout status=%d datagrams=%llu rtp=%llu rejected=%llu frames=%llu discontinuities=%llu overflows=%llu refreshes=%llu sourcePort=%llu", code, status.datagrams, status.rtp, status.rejected, status.frames, status.discontinuities, status.overflows, status.refreshes, status.source_port)
+        }
         let diagnostics = "screenshot.video timeout=true datagrams=\(status.datagrams) rtp=\(status.rtp) frames=\(status.frames) refreshes=\(status.refreshes) intervalDatagrams=\(status.datagrams &- initial.datagrams) intervalFrames=\(status.frames &- initial.frames) decoder=\(await decoder.diagnosticStatus())"
         videoSnapshotDiagnostics = diagnostics
-        NSLog("CoreDevice %@", diagnostics)
+        if videoConsoleLoggingEnabled {
+            NSLog("CoreDevice %@", diagnostics)
+        }
         if let videoDecodeFailure { throw videoDecodeFailure }
         // Historical overload is diagnostic history, not the cause of every later failure.
         let cause = code == 0 ? CoreDeviceVideoSnapshotFailure.timeoutCause(datagrams: status.datagrams, rtp: status.rtp, frames: status.frames, overflows: status.overflows, initialOverflows: initialCode == 0 ? initial.overflows : 0) : UInt32(2)
@@ -412,7 +418,9 @@ public struct NativeInputDisplayGeometry: Sendable {
             guard handle == token, ready, videoDecoder === decoder else { throw NativeBackendError.closed }
             _ = coredevice_backend_video_invalidate_geometry(token)
             videoDecodeFailure = (error as? NativeBackendError) ?? .screenshotFailure(stage: 20, cause: 1)
-            NSLog("CoreDevice screenshot decode failed: %@", String(describing: error))
+            if videoConsoleLoggingEnabled {
+                NSLog("CoreDevice screenshot decode failed: %@", String(describing: error))
+            }
             await decoder.reset()
             _ = coredevice_backend_video_refresh(token)
         }
@@ -791,10 +799,12 @@ final class CoreDeviceVideoDecoder: @unchecked Sendable {
             let created = VTDecompressionSessionCreate(allocator: kCFAllocatorDefault, formatDescription: description,
                 decoderSpecification: nil, imageBufferAttributes: attributes, outputCallback: &callback,
                 decompressionSessionOut: &session)
-            NSLog("CoreDevice VT create status=%d", created)
+            if videoConsoleLoggingEnabled {
+                NSLog("CoreDevice VT create status=%d", created)
+            }
             guard created == noErr else { throw NativeBackendError.screenshotFailure(stage: 20, cause: created == kVTInvalidSessionErr ? 13 : 14) }
             #if DEBUG
-            if let session {
+            if videoConsoleLoggingEnabled, let session {
                 var raw: UnsafeMutableRawPointer?
                 let queried = withUnsafeMutablePointer(to: &raw) { pointer in
                     VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, allocator: kCFAllocatorDefault, valueOut: pointer)
@@ -839,7 +849,9 @@ final class CoreDeviceVideoDecoder: @unchecked Sendable {
             frameRefcon: Unmanaged.passUnretained(output).toOpaque(), infoFlagsOut: nil)
         let waited = VTDecompressionSessionWaitForAsynchronousFrames(session)
         guard status == noErr, waited == noErr, output.error() == noErr, let pixels = output.take() else {
-            NSLog("CoreDevice VT decode status=%d waited=%d callback=%d output=%d sync=%d", status, waited, output.error(), output.take() == nil ? 0 : 1, sample.sync ? 1 : 0)
+            if videoConsoleLoggingEnabled {
+                NSLog("CoreDevice VT decode status=%d waited=%d callback=%d output=%d sync=%d", status, waited, output.error(), output.take() == nil ? 0 : 1, sample.sync ? 1 : 0)
+            }
             let invalid = [status, waited, output.error()].contains(kVTInvalidSessionErr)
             throw NativeBackendError.screenshotFailure(stage: 20, cause: invalid ? 13 : 14)
         }
@@ -854,12 +866,14 @@ final class CoreDeviceVideoDecoder: @unchecked Sendable {
         rect = try CoreDeviceVideoImage.visibleRect(buffer: pixels, width: streamContentSize.map { Int($0.width) } ?? sample.width, height: streamContentSize.map { Int($0.height) } ?? sample.height,
             formatAperture: CMVideoFormatDescriptionGetCleanAperture(format, originIsAtTopLeft: true))
         }
-        let encoded = CMVideoFormatDescriptionGetDimensions(format)
-        let presentation = CMVideoFormatDescriptionGetPresentationDimensions(format, usePixelAspectRatio: false, useCleanAperture: true)
-        let geometry = "SPS=\(sample.width)x\(sample.height) coded=\(encoded.width)x\(encoded.height) presentation=\(presentation) buffer=\(CVPixelBufferGetWidth(pixels))x\(CVPixelBufferGetHeight(pixels)) stride=\(CVPixelBufferGetBytesPerRow(pixels)) clean=\(CVImageBufferGetCleanRect(pixels)) preferred=\(String(describing: CoreDeviceVideoImage.preferredRect(buffer: pixels))) displayContent=\(String(describing: sample.visibleSize)) trailerContent=\(String(describing: streamContentSize)) selected=\(rect)"
-        if loggedGeometry != geometry {
-            NSLog("CoreDevice video geometry %@", geometry)
-            loggedGeometry = geometry
+        if videoConsoleLoggingEnabled {
+            let encoded = CMVideoFormatDescriptionGetDimensions(format)
+            let presentation = CMVideoFormatDescriptionGetPresentationDimensions(format, usePixelAspectRatio: false, useCleanAperture: true)
+            let geometry = "SPS=\(sample.width)x\(sample.height) coded=\(encoded.width)x\(encoded.height) presentation=\(presentation) buffer=\(CVPixelBufferGetWidth(pixels))x\(CVPixelBufferGetHeight(pixels)) stride=\(CVPixelBufferGetBytesPerRow(pixels)) clean=\(CVImageBufferGetCleanRect(pixels)) preferred=\(String(describing: CoreDeviceVideoImage.preferredRect(buffer: pixels))) displayContent=\(String(describing: sample.visibleSize)) trailerContent=\(String(describing: streamContentSize)) selected=\(rect)"
+            if loggedGeometry != geometry {
+                NSLog("CoreDevice video geometry %@", geometry)
+                loggedGeometry = geometry
+            }
         }
         latest = (pixels, rect, observed.advanced(by: .milliseconds(-Int64(min(sample.ageMS, UInt64(Int64.max))))), sample.serial)
         return true
