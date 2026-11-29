@@ -1,6 +1,69 @@
 import XCTest
 
 @MainActor final class ConversationUITests: XCTestCase {
+    private func openSidebar(_ app: XCUIApplication) {
+        if app.buttons["sidebarNewConversation"].exists { return }
+        let toggle = app.buttons["toggleSidebar"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(app.buttons["sidebarNewConversation"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+    private func openConversation(_ title: String, in app: XCUIApplication) {
+        openSidebar(app)
+        let row = app.collectionViews["conversationList"].buttons[title].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+    }
+    private func startNewConversation(_ app: XCUIApplication) {
+        openSidebar(app)
+        let compose = app.buttons["sidebarNewConversation"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 5), app.debugDescription)
+        compose.tap()
+    }
+    func testSidebarToggleDismissAndActiveConversationDeletion() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-test-edit-list"]
+        app.launch()
+        XCTAssertTrue(app.textViews["messageInput"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["toggleSidebar"].exists)
+        XCTAssertFalse(app.buttons["newConversationToolbar"].exists)
+        XCTAssertFalse(app.buttons["设置"].exists)
+        XCTAssertFalse(app.buttons["conversationMenu"].exists)
+        openSidebar(app)
+        XCTAssertTrue(app.buttons["设置"].exists)
+        app.buttons["sidebarBackdrop"].tap()
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["设置"])
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 3), .completed)
+        let swipeOpenStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        let swipeOpenEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        swipeOpenStart.press(forDuration: 0.05, thenDragTo: swipeOpenEnd)
+        XCTAssertTrue(app.buttons["sidebarNewConversation"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["设置"].exists)
+        let swipeCloseStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+        let swipeCloseEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        swipeCloseStart.press(forDuration: 0.05, thenDragTo: swipeCloseEnd)
+        let swipedClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["设置"])
+        XCTAssertEqual(XCTWaiter.wait(for: [swipedClosed], timeout: 3), .completed, app.debugDescription)
+        openConversation("批量删除验收 1", in: app)
+        XCTAssertTrue(app.staticTexts["答复 1"].waitForExistence(timeout: 5), app.debugDescription)
+        let menu = app.buttons["conversationMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), app.debugDescription)
+        menu.tap()
+        let deleteItem = app.buttons["deleteConversation"]
+        XCTAssertTrue(deleteItem.waitForExistence(timeout: 5), app.debugDescription)
+        deleteItem.tap()
+        let confirmDelete = app.buttons["删除"].firstMatch
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5), app.debugDescription)
+        confirmDelete.tap()
+        XCTAssertTrue(app.textViews["messageInput"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["会话已删除"].exists)
+        openSidebar(app)
+        let list = app.collectionViews["conversationList"]
+        XCTAssertFalse(list.buttons["批量删除验收 1"].exists)
+        XCTAssertTrue(list.buttons["批量删除验收 2"].exists)
+        XCTAssertTrue(list.buttons["批量删除验收 3"].exists)
+    }
     func testStartupMigrationPromptPreservesHistoryAndDoesNotRepeat() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -13,15 +76,15 @@ import XCTest
         XCTAssertEqual(migrate.frame.midX, app.frame.midX, accuracy: 2)
         capture("history-migration-prompt")
         migrate.tap()
-        XCTAssertTrue(app.buttons["newConversationToolbar"].waitForExistence(timeout: 10))
-        app.staticTexts["Migration fixture"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 10))
+        openConversation("Migration fixture", in: app)
         XCTAssertTrue(app.staticTexts["Saved answer"].waitForExistence(timeout: 5))
         app.terminate()
         app.launchArguments = ["--ui-testing", "--ui-test-history-migration"]
         app.launch()
-        XCTAssertTrue(app.buttons["newConversationToolbar"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5))
         XCTAssertFalse(migrate.exists)
-        app.staticTexts["Migration fixture"].firstMatch.tap()
+        openConversation("Migration fixture", in: app)
         XCTAssertTrue(app.staticTexts["Saved answer"].waitForExistence(timeout: 5))
         capture("history-migration-restored")
     }
@@ -29,7 +92,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-turn-summaries"]
-        app.launch(); app.staticTexts["汇总验收"].firstMatch.tap()
+        app.launch(); openConversation("汇总验收", in: app)
         let summary = app.buttons["2 次工具调用 · 2 段思考"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(summary.value as? String, "已收起")
@@ -69,25 +132,27 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-new-conversation"]
         app.launch()
-        let compose = app.buttons["newConversationToolbar"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 5))
-        compose.tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(compose.waitForExistence(timeout: 5))
-        compose.tap()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["newConversationToolbar"].exists)
         let input = app.textViews["messageInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        openSidebar(app)
+        XCTAssertTrue(app.staticTexts["还没有会话"].exists)
+        app.buttons["sidebarBackdrop"].tap()
         input.tap(); input.tap(); input.typeText("未发送草稿")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(compose.waitForExistence(timeout: 5))
-        compose.tap()
+        startNewConversation(app)
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         XCTAssertFalse((input.value as? String ?? "").contains("未发送草稿"))
+        openSidebar(app)
+        XCTAssertTrue(app.staticTexts["还没有会话"].exists)
+        app.buttons["sidebarNewConversation"].tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap(); input.tap(); input.typeText("保存第一条消息")
         app.buttons["sendMessage"].tap()
         XCTAssertTrue(app.staticTexts["合成答复。"].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openSidebar(app)
         XCTAssertFalse(app.staticTexts["还没有会话"].exists)
-        XCTAssertTrue(app.staticTexts["保存第一条消息"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["conversationList"].buttons["保存第一条消息"].waitForExistence(timeout: 5))
         capture("first-message-creates-history")
     }
     func testEditModeSelectsAndBatchDeletesConversations() {
@@ -95,23 +160,26 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-edit-list"]
         app.launch()
+        openSidebar(app)
         let edit = app.buttons["editConversations"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5), app.debugDescription)
         edit.tap()
-        let rows = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "批量删除验收"))
+        let list = app.collectionViews["conversationList"]
+        let rows = list.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "批量删除验收"))
         XCTAssertEqual(rows.count, 3, app.debugDescription)
-        app.staticTexts["批量删除验收 2"].firstMatch.tap()
-        app.staticTexts["批量删除验收 3"].firstMatch.tap()
+        list.staticTexts["批量删除验收 2"].firstMatch.tap()
+        list.staticTexts["批量删除验收 3"].firstMatch.tap()
         let delete = app.buttons["deleteSelectedConversations"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(delete.isEnabled)
         delete.tap()
-        XCTAssertEqual(rows.count, 1, app.debugDescription)
-        XCTAssertEqual(rows.element(boundBy: 0).label, "批量删除验收 1", app.debugDescription)
+        let remaining = list.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "批量删除验收"))
+        XCTAssertEqual(remaining.count, 1, app.debugDescription)
+        XCTAssertEqual(remaining.element(boundBy: 0).label, "批量删除验收 1", app.debugDescription)
         XCTAssertTrue(app.buttons["editConversations"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["deleteSelectedConversations"].exists)
         // Outside edit mode rows navigate again after the selection binding is released.
-        app.staticTexts["批量删除验收 1"].firstMatch.tap()
+        list.buttons["批量删除验收 1"].firstMatch.tap()
         XCTAssertTrue(app.textViews["messageInput"].waitForExistence(timeout: 5), app.debugDescription)
         capture("edit-mode-batch-delete")
     }
@@ -120,7 +188,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-edit-list"]
         app.launch()
-        app.staticTexts["批量删除验收 1"].firstMatch.tap()
+        openConversation("批量删除验收 1", in: app)
         XCTAssertTrue(app.textViews["messageInput"].waitForExistence(timeout: 5), app.debugDescription)
         let reply = app.staticTexts["答复 1"]
         XCTAssertTrue(reply.waitForExistence(timeout: 5), app.debugDescription)
@@ -145,7 +213,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-background-completion"]
         app.launch()
-        app.staticTexts["后台完成刷新验收"].tap()
+        openConversation("后台完成刷新验收", in: app)
         XCTAssertTrue(app.staticTexts["等待后台完成"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1)
@@ -160,7 +228,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-background-completion", "--ui-test-background-auto-route"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["后台完成刷新验收"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["messageInput"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1)
         app.activate()
@@ -169,18 +237,20 @@ import XCTest
         XCTAssertTrue(reply.isHittable, app.debugDescription)
         XCTAssertTrue(app.textViews["messageInput"].exists)
         capture("background-completion-auto-route")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        startNewConversation(app)
+        XCTAssertFalse(reply.exists)
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1)
         app.activate()
-        XCTAssertTrue(app.navigationBars["会话"].waitForExistence(timeout: 5), "Consumed completion must not route again")
+        XCTAssertFalse(app.staticTexts["后台任务最终回复"].exists, "Consumed completion must not route again")
+        XCTAssertTrue(app.textViews["messageInput"].waitForExistence(timeout: 5))
     }
     func testBackgroundCompletionKeepsMessagesVisibleAfterLongTurnCollapses() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-background-completion"]
         app.launch()
-        app.staticTexts["后台完成刷新验收"].tap()
+        openConversation("后台完成刷新验收", in: app)
         XCTAssertTrue(app.staticTexts["等待后台完成"].waitForExistence(timeout: 5))
         let messages = app.scrollViews["conversationMessages"]
         messages.swipeDown(); messages.swipeDown()
@@ -198,7 +268,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-background-completion", "--ui-test-background-delayed-finish", "--ui-test-background-auto-route"]
         app.launch()
-        app.staticTexts["后台完成刷新验收"].tap()
+        openConversation("后台完成刷新验收", in: app)
         XCTAssertTrue(app.staticTexts["等待后台完成"].waitForExistence(timeout: 5))
         let messages = app.scrollViews["conversationMessages"]
         messages.swipeDown(); messages.swipeDown()
@@ -237,7 +307,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-terminal-tool", "-AppleLanguages", "(en)"]
         app.launch()
-        app.staticTexts["Terminal presentation"].firstMatch.tap()
+        openConversation("Terminal presentation", in: app)
         let group = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "1 tool call")).firstMatch
         if group.waitForExistence(timeout: 3) { group.tap() }
         let toggle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Inspect working directory")).firstMatch
@@ -255,7 +325,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-disclosure-scroll"]
         app.launch()
-        app.staticTexts["新建会话"].firstMatch.tap()
+        openConversation("新建会话", in: app)
         XCTAssertTrue(app.scrollViews["conversationMessages"].waitForExistence(timeout: 5))
         for title in ["1 次工具调用 · 1 段思考"] {
             let toggle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
@@ -281,7 +351,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-disclosure-scroll"]
-        app.launch(); app.staticTexts["新建会话"].firstMatch.tap()
+        app.launch(); openConversation("新建会话", in: app)
         app.buttons["1 次工具调用 · 1 段思考"].tap()
         app.scrollViews["conversationMessages"].swipeUp()
         let toggle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "查询 App")).firstMatch
@@ -306,7 +376,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-disclosure-scroll"]
-        app.launch(); app.staticTexts["新建会话"].firstMatch.tap()
+        app.launch(); openConversation("新建会话", in: app)
         app.buttons["1 次工具调用 · 1 段思考"].tap()
         let header = app.buttons["思考"]
         XCTAssertTrue(header.waitForExistence(timeout: 5))
@@ -325,7 +395,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-composer-history", "--ui-test-conversation-navigation"]
-        app.launch(); app.staticTexts["新建会话"].firstMatch.tap()
+        app.launch(); openConversation("新会话", in: app)
         let scroll = app.scrollViews["conversationMessages"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         let route = try XCTUnwrap(URL(string: try XCTUnwrap(scroll.value as? String)))
@@ -343,10 +413,10 @@ import XCTest
             assertAtBottom()
         }
         scroll.swipeDown(); scroll.swipeDown()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.staticTexts["新建会话"].firstMatch.tap()
+        startNewConversation(app)
+        openConversation("新会话", in: app)
         assertAtBottom()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        startNewConversation(app)
         XCUIDevice.shared.press(.home)
         XCUIDevice.shared.system.open(route)
         assertAtBottom()
@@ -367,6 +437,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-live-activity"]
         app.launch()
+        openSidebar(app)
         app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         let resident = app.switches["backgroundResidentEnabled"]
         for _ in 0..<5 where !resident.isHittable { app.swipeUp() }
@@ -386,13 +457,14 @@ import XCTest
         XCTAssertTrue(resident.waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
+        openSidebar(app)
         app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         _ = backgroundToggle("resident", in: app)
         XCTAssertTrue(resident.waitForExistence(timeout: 5))
         XCTAssertEqual(resident.value as? String, "1")
         resident.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(resident.value as? String, "0")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars["后台模式"].buttons.element(boundBy: 0).tap()
         app.buttons["关闭"].tap()
         XCTAssertFalse(app.staticTexts["Siri · 待确认"].exists)
         XCTAssertFalse(app.buttons["stopRun"].exists)
@@ -401,7 +473,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--background-fixture-reset"]
-        app.launch(); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
+        app.launch(); openSidebar(app); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         let names = ["audio", "pictureInPicture", "location"]
         func toggle(_ name: String) -> XCUIElement { backgroundToggle(name, in: app) }
         XCTAssertEqual(toggle("audio").value as? String, "1")
@@ -418,7 +490,7 @@ import XCTest
         for name in names { XCTAssertEqual(toggle(name).value as? String, "1") }
         for name in names { toggle(name).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
         capture("background-explicit-empty")
-        app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch(); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
+        app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch(); openSidebar(app); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         for name in names { XCTAssertEqual(toggle(name).value as? String, "0") }
         XCTAssertFalse(app.buttons["stopRun"].exists)
     }
@@ -426,7 +498,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--background-fixture-reset"]
-        app.launch(); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
+        app.launch(); openSidebar(app); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         let pip = backgroundToggle("pictureInPicture", in: app)
         pip.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(pip.value as? String, "1")
@@ -437,7 +509,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["后台模式"].waitForExistence(timeout: 5))
         XCTAssertEqual(backgroundToggle("pictureInPicture", in: app).value as? String, "1")
         capture("pip-selection-returned-to-app")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars["后台模式"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
         app.buttons["关闭"].tap()
         XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 5))
@@ -451,7 +523,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--background-fixture-reset", "--background-fixture-native-permission"]
-        app.launch(); app.buttons["设置"].tap()
+        app.launch(); openSidebar(app); app.buttons["设置"].tap()
         XCTAssertFalse(app.switches["backgroundMechanism.location"].exists)
         app.buttons["openBackgroundSettings"].tap()
         XCTAssertTrue(app.navigationBars["后台模式"].waitForExistence(timeout: 5))
@@ -481,7 +553,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--background-fixture-reset", "--background-fixture-location-denied"]
-        app.launch(); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
+        app.launch(); openSidebar(app); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         XCTAssertEqual(app.switches["backgroundMechanism.audio"].value as? String, "1")
         let location = backgroundToggle("location", in: app)
         XCTAssertEqual(location.value as? String, "0")
@@ -503,7 +575,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--background-fixture-reset", "--background-fixture-legacy-system"]
-        app.launch(); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
+        app.launch(); openSidebar(app); app.buttons["设置"].tap(); app.buttons["openBackgroundSettings"].tap()
         XCTAssertEqual(app.switches["backgroundMechanism.audio"].value as? String, "0")
         XCTAssertFalse(app.switches["backgroundMechanism.systemTask"].exists)
         XCTAssertEqual(backgroundToggle("location", in: app).value as? String, "0")
@@ -516,6 +588,7 @@ import XCTest
         let app = launch()
         XCTAssertFalse(app.buttons["openProviders"].exists)
         XCTAssertFalse(app.buttons["deviceControls"].exists)
+        openSidebar(app)
         app.buttons["设置"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["openProviders"].exists)
@@ -538,6 +611,7 @@ import XCTest
     func testScreenInformationModeOffersFourChoicesAndPersists() {
         let app = launch()
         func openSettings() {
+            openSidebar(app)
             app.buttons["设置"].tap()
             app.buttons["esp32ControlSettings"].tap()
             XCTAssertTrue(app.navigationBars["手机操控"].waitForExistence(timeout: 5))
@@ -565,6 +639,7 @@ import XCTest
     }
     func testVPNLoopbackModePersistsAndShowsEditableAddresses() {
         let app = launch()
+        openSidebar(app)
         app.buttons["设置"].tap()
         app.buttons["esp32ControlSettings"].tap()
         XCTAssertTrue(app.navigationBars["手机操控"].waitForExistence(timeout: 5))
@@ -610,6 +685,7 @@ import XCTest
         XCTAssertFalse(saveButton.exists)
         capture("local-vpn-preset")
         app.terminate(); app.launchArguments = ["--ui-testing"]; app.launch()
+        openSidebar(app)
         app.buttons["设置"].tap()
         app.buttons["esp32ControlSettings"].tap()
         XCTAssertTrue(app.navigationBars["手机操控"].waitForExistence(timeout: 5))
@@ -623,6 +699,7 @@ import XCTest
         XCTAssertEqual(interfaceAddress.value as? String, "10.9.1.1")
         saveConfiguration()
         app.terminate(); app.launch()
+        openSidebar(app)
         app.buttons["设置"].tap()
         app.buttons["esp32ControlSettings"].tap()
         XCTAssertTrue(interfaceAddress.waitForExistence(timeout: 5))
@@ -644,6 +721,7 @@ import XCTest
         XCTAssertEqual(peerAddress.value as? String, "10.9.0.1")
         saveConfiguration()
         app.terminate(); app.launch()
+        openSidebar(app)
         app.buttons["设置"].tap()
         app.buttons["esp32ControlSettings"].tap()
         XCTAssertTrue(peerAddress.waitForExistence(timeout: 5))
@@ -658,6 +736,7 @@ import XCTest
     }
     private func openProviders(_ app: XCUIApplication) {
         XCTAssertFalse(app.buttons["openProviders"].exists)
+        openSidebar(app)
         app.buttons["设置"].tap()
         XCTAssertTrue(app.buttons["openProviders"].waitForExistence(timeout: 5))
         app.buttons["openProviders"].tap()
@@ -690,7 +769,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Fixture One"].exists)
         XCTAssertTrue(app.staticTexts["Fixture Two"].exists)
         capture("providers")
-        closeProviders(app); app.buttons["newConversationToolbar"].tap()
+        closeProviders(app); app.buttons["sidebarNewConversation"].tap()
         let picker = app.buttons["conversationModelPicker"]
         XCTAssertFalse(picker.exists)
         app.textViews["messageInput"].tap()
@@ -709,12 +788,13 @@ import XCTest
         app.textViews["messageInput"].tap()
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "model-b-alt"), object: picker)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
-        // The first back tap may only dismiss the still-open model popover.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        if app.buttons["conversationModelPicker"].exists {
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+        if app.buttons["conversationProviderRow"].exists {
+            app.scrollViews["conversationMessages"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         }
-        app.buttons["newConversationToolbar"].tap()
+        if app.buttons["conversationModelPicker"].exists {
+            app.scrollViews["conversationMessages"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        }
+        startNewConversation(app)
         app.textViews["messageInput"].tap(); app.textViews["messageInput"].tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertTrue(picker.label.contains("model-b-alt"))
@@ -725,7 +805,7 @@ import XCTest
         let add = app.buttons["addAttachment"].frame
         let send = app.buttons["sendMessage"].frame
         XCTAssertEqual(add.midY, send.midY, accuracy: 1)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openSidebar(app)
         XCTAssertFalse(app.buttons["deviceControls"].exists)
         app.buttons["设置"].tap()
         app.buttons["esp32ControlSettings"].tap()
@@ -736,7 +816,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-composer-history"]
         app.launch()
-        app.staticTexts["新建会话"].firstMatch.tap()
+        openConversation("新建会话", in: app)
         let input = app.textViews["messageInput"]
         let last = app.staticTexts["滚动验收最后一条消息"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
@@ -773,7 +853,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-composer-history"]
         app.launch()
-        app.staticTexts["新建会话"].firstMatch.tap()
+        openConversation("新建会话", in: app)
         let input = app.textViews["messageInput"]
         XCTAssertTrue(app.staticTexts["滚动验收最后一条消息"].waitForExistence(timeout: 5))
         app.scrollViews["conversationMessages"].swipeDown()
@@ -817,8 +897,7 @@ import XCTest
     func testHistoricalDemoStopDoesNotReplayOnReopen() {
         let app = launch(demo: true)
         let task = "Stop and reopen demo history"
-        XCTAssertTrue(app.staticTexts["新建会话"].waitForExistence(timeout: 10))
-        app.staticTexts["新建会话"].tap()
+        openConversation("新建会话", in: app)
         let input = app.textViews["messageInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap(); input.typeText(task)
         app.buttons["sendMessage"].tap()
@@ -826,8 +905,8 @@ import XCTest
         app.buttons["stopRun"].tap()
         XCTAssertTrue(app.staticTexts["已停止；已发出的动作可能已执行，请核对设备"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["approveTool"].exists)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.staticTexts[task].firstMatch.tap()
+        startNewConversation(app)
+        openConversation(task, in: app)
         XCTAssertFalse(app.buttons["stopRun"].exists)
         XCTAssertFalse(app.buttons["approveTool"].exists)
     }
@@ -1059,7 +1138,7 @@ import XCTest
         XCTAssertLessThan(app.buttons["providerModel-fixture-fifth"].frame.minY, selected.frame.minY)
         XCTAssertLessThan(selected.frame.minY, app.buttons["browseAllProviderModels"].frame.minY)
         capture("compact-model-chips")
-        app.buttons["saveProvider"].tap(); closeProviders(app); app.buttons["newConversationToolbar"].tap()
+        app.buttons["saveProvider"].tap(); closeProviders(app); app.buttons["sidebarNewConversation"].tap()
         let picker = app.buttons["conversationModelPicker"]
         // Match the existing composer-model test: complete the focus transition
         // after dismissing an editor keyboard before expecting its action row.

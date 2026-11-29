@@ -5,7 +5,10 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-images-seed", "--ui-test-light"]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5)); app.buttons["toggleSidebar"].tap()
+        let row = app.collectionViews["conversationList"].buttons["新建会话"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription); row.tap()
         let input = app.textViews["messageInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap(); input.typeText("Synthetic image history")
         app.buttons["sendMessage"].tap()
@@ -13,7 +16,10 @@ import XCTest
         app.buttons["stopRun"].tap()
         app.terminate()
         app.launchArguments = ["--ui-testing", "--ui-test-images-restore", "--ui-test-dark"]
-        app.launch(); app.staticTexts["Synthetic image history"].firstMatch.tap()
+        app.launch()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5)); app.buttons["toggleSidebar"].tap()
+        let restoredRow = app.collectionViews["conversationList"].buttons["Synthetic image history"].firstMatch
+        XCTAssertTrue(restoredRow.waitForExistence(timeout: 5), app.debugDescription); restoredRow.tap()
         app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ 次工具调用")).firstMatch.tap()
         let preview = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "查看屏幕")).firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 5)); preview.tap()

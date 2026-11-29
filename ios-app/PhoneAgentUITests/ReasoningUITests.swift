@@ -19,7 +19,10 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-reasoning-seed", "--ui-test-reasoning-" + outcome, "--ui-test-light"]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5)); app.buttons["toggleSidebar"].tap()
+        let row = app.collectionViews["conversationList"].buttons["新建会话"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription); row.tap()
         let input = app.textViews["messageInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); input.typeText("Synthetic reasoning")
@@ -42,7 +45,10 @@ import XCTest
         XCTAssertFalse(content(app).exists)
         app.terminate()
         app.launchArguments = ["--ui-testing", "--ui-test-reasoning-restore", "--ui-test-dark"]
-        app.launch(); app.staticTexts["Synthetic reasoning"].firstMatch.tap()
+        app.launch()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5)); app.buttons["toggleSidebar"].tap()
+        let restoredRow = app.collectionViews["conversationList"].buttons["Synthetic reasoning"].firstMatch
+        XCTAssertTrue(restoredRow.waitForExistence(timeout: 5), app.debugDescription); restoredRow.tap()
         XCTAssertTrue(disclosure(app).waitForExistence(timeout: 5)); XCTAssertFalse(content(app).exists)
         expandCompletedThought(app); XCTAssertTrue(content(app).waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(content(app).label.contains("合成思考第二段"))

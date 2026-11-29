@@ -137,6 +137,13 @@ import ProviderCore
         let saved = model.createConversation(mode: .live)
         model.discardConversationDraft(saved)
         XCTAssertEqual(model.sessions.conversations.map(\.id), [saved])
+
+        let initialDraft = model.createConversationDraft(mode: .live)
+        _ = model.executionModel(for: initialDraft)
+        let workerBeforeDiscard = model.executionModel(for: saved)
+        model.discardConversationDraft(initialDraft)
+        XCTAssertTrue(model.executionModel(for: saved) === workerBeforeDiscard)
+        XCTAssertTrue(model.existingExecutionModel(for: saved) === workerBeforeDiscard)
     }
     func testLastModelChoiceDefaultsNewSessionsWithoutChangingExistingSessions() throws {
         let providers = ProviderStore(defaults: nil)

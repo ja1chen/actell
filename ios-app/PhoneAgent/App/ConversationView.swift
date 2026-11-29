@@ -5,9 +5,20 @@ struct ConversationView: View {
     @State private var browsingModels = false
     @State private var showingModelSettings = false
     @StateObject private var presentation: AgentPresentationAdapter
+    private let sidebarVisible: Bool
+    private let onToggleSidebar: (() -> Void)?
     private let onRecovered: (UUID) -> Void
     private let onDeleted: () -> Void
-    init(model: AgentViewModel, conversationID: UUID, onRecovered: @escaping (UUID) -> Void = { _ in }, onDeleted: @escaping () -> Void = {}) {
+    init(
+        model: AgentViewModel,
+        conversationID: UUID,
+        sidebarVisible: Bool = false,
+        onToggleSidebar: (() -> Void)? = nil,
+        onRecovered: @escaping (UUID) -> Void = { _ in },
+        onDeleted: @escaping () -> Void = {}
+    ) {
+        self.sidebarVisible = sidebarVisible
+        self.onToggleSidebar = onToggleSidebar
         self.onRecovered = onRecovered
         self.onDeleted = onDeleted
         _presentation = StateObject(wrappedValue: AgentPresentationAdapter(model: model, sessionID: conversationID))
@@ -112,10 +123,6 @@ struct ConversationView: View {
                     }
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { composer }
-                .navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { sessionMenu }
-                }
                 .alert(String(localized: "Rename conversation"), isPresented: $renaming) {
                     TextField(String(localized: "Name"), text: $renameDraft)
                     Button(String(localized: "Rename")) { presentation.rename(renameDraft) }
@@ -151,6 +158,24 @@ struct ConversationView: View {
                 .onDisappear { sendingTask?.cancel(); presentation.close() }
                 .onChange(of: draft) { _, text in presentation.saveDraft(text) }
             } else { ContentUnavailableView(String(localized: "Conversation deleted"), systemImage: "bubble.left") }
+        }
+        .navigationTitle(session?.title ?? String(localized: "New conversation"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let onToggleSidebar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onToggleSidebar) {
+                        Image(systemName: "line.3.horizontal")
+                    }
+                    .accessibilityLabel(sidebarVisible ? String(localized: "Hide sidebar") : String(localized: "Show sidebar"))
+                    .accessibilityIdentifier("toggleSidebar")
+                }
+            }
+            if session != nil && !presentation.isDraft {
+                ToolbarItem(placement: .topBarTrailing) {
+                    sessionMenu
+                }
+            }
         }
         .environment(\.conversationDisclosureChanged, {
             followLatest = false

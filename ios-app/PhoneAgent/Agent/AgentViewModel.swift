@@ -90,10 +90,11 @@ struct AgentRunServices {
     private var appOwner: AgentViewModel { runtimeOwner ?? self }
     func executionModel(for id: UUID) -> AgentViewModel {
         if let runtimeOwner { return runtimeOwner.executionModel(for: id) }
+        if let value = sessionRuntimes[id] { return value }
         if primarySessionID == nil { primarySessionID = id }
         if primarySessionID == id { return self }
-        if let value = sessionRuntimes[id] { return value }
         let worker = AgentViewModel(sessions: sessions, loadPersistentState: persistentRuntime,
+            runServices: runServices,
             backgroundCoordinator: allowSystemProcessing ? executionBackground : nil, approvalRecords: approvalRecords,
             attachments: attachments, skills: skills, providers: providers, sharedCapture: capture,
             sharedActivities: liveActivities, checkpointConversationID: id, restoreLegacyState: false,

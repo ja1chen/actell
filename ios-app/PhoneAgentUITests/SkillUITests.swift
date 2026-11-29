@@ -5,7 +5,9 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-skill-tools", "--ui-test-light"]
-        app.launch(); app.buttons["设置"].tap()
+        app.launch()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5)); app.buttons["toggleSidebar"].tap()
+        app.buttons["设置"].tap()
         app.buttons["manageSkills"].tap()
         importSkill(app)
         let title = app.staticTexts["Synthetic Guide"].firstMatch
@@ -51,7 +53,9 @@ import XCTest
         XCTAssertTrue(app.staticTexts["暂无用户技能"].waitForExistence(timeout: 5))
         importSkill(app); XCTAssertTrue(title.waitForExistence(timeout: 8))
         app.navigationBars["技能"].buttons.firstMatch.tap(); app.buttons["关闭"].tap()
-        app.staticTexts["新建会话"].tap()
+        let rowButton = app.collectionViews["conversationList"].buttons["新建会话"].firstMatch
+        XCTAssertTrue(rowButton.waitForExistence(timeout: 5), app.debugDescription)
+        rowButton.tap()
         let input = app.textViews["messageInput"]
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5)); input.typeText("Use synthetic guide")
