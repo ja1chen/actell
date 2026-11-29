@@ -154,6 +154,7 @@
 		A9A3CE156DD49E33A8DA0BDE /* PhoneAgent/Resources/curl-ca-bundle.pem in Resources */ = {isa = PBXBuildFile; fileRef = 6B5ED6621F8A73CEA662FF5A /* PhoneAgent/Resources/curl-ca-bundle.pem */; };
 		AA953DE31549635C6D0158D9 /* PhoneAgentTests/ProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C99D3DF710BAAB15E0A62485 /* PhoneAgentTests/ProtocolTests.swift */; };
 		ABA1AC90CD64924D3C5BAA9E /* X509 in Frameworks */ = {isa = PBXBuildFile; productRef = 9DF811F39B51D3F4F0CFE4F6 /* X509 */; };
+		AC41C6F1D0565471F7ADBF99 /* PhoneAgent/App/AgentUsageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90817C95F19BE5C6DD248EF /* PhoneAgent/App/AgentUsageView.swift */; };
 		AC4C28CE2D435F2B416E7FC6 /* PhoneAgentUITests/ConversationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117B085AAE9918227C9B66AD /* PhoneAgentUITests/ConversationUITests.swift */; };
 		ADCAA69EA5C29DCA6C2C0D01 /* PhoneAgent/AgentUI/ConversationPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A2CC33B18063F259531172 /* PhoneAgent/AgentUI/ConversationPreviews.swift */; };
 		AF1DFEF4EFDB70FC6B7D7786 /* PhoneAgentTests/AttachmentSendingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871F830C55A3C2AE85A4C6A5 /* PhoneAgentTests/AttachmentSendingTests.swift */; };
@@ -409,6 +410,7 @@
 		A13D617FFB5CCC2CC6D26445 /* PhoneAgent/Bridge/DemoBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Bridge/DemoBridge.swift; sourceTree = SOURCE_ROOT; };
 		A1F1BCC0529BD33F81EFBF56 /* PhoneAgentTests/AgentKitTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgentTests/AgentKitTestSupport.swift; sourceTree = SOURCE_ROOT; };
 		A3F2E7007C5ACBD6B1BF88CA /* PhoneAgent/AgentUI/Components/FileToolDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/AgentUI/Components/FileToolDetail.swift; sourceTree = SOURCE_ROOT; };
+		A90817C95F19BE5C6DD248EF /* PhoneAgent/App/AgentUsageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/AgentUsageView.swift; sourceTree = SOURCE_ROOT; };
 		A9A4A70EBF7034048ACD2FFF /* PhoneAgent/Storage/TaskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Storage/TaskStore.swift; sourceTree = SOURCE_ROOT; };
 		AA14845C0852047D765CBA1D /* PhoneAgent/AgentUI/ModelRequestErrorLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/AgentUI/ModelRequestErrorLabel.swift; sourceTree = SOURCE_ROOT; };
 		AA83713FD61C32A9F7AF657C /* PhoneAgent/App/SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/SettingsView.swift; sourceTree = SOURCE_ROOT; };
@@ -609,6 +611,7 @@
 				4DC26DCEF40A51D15DB604D1 /* PhoneAgent/AgentUI/Components/ToolInvocationView.swift */,
 				E4A2CC33B18063F259531172 /* PhoneAgent/AgentUI/ConversationPreviews.swift */,
 				AA14845C0852047D765CBA1D /* PhoneAgent/AgentUI/ModelRequestErrorLabel.swift */,
+				A90817C95F19BE5C6DD248EF /* PhoneAgent/App/AgentUsageView.swift */,
 				6BA5A915E5D4E446BFF4B272 /* PhoneAgent/App/AttachmentPicker.swift */,
 				65E26B2F31AA2230283C6B1A /* PhoneAgent/App/AttachmentViews.swift */,
 				6C14B768916F66142986701D /* PhoneAgent/App/ChatGPTLoopbackProbe.swift */,
@@ -1156,6 +1159,7 @@
 				016FB23A8A939C7D4F500F5C /* PhoneAgent/AgentUI/Components/ToolInvocationView.swift in Sources */,
 				ADCAA69EA5C29DCA6C2C0D01 /* PhoneAgent/AgentUI/ConversationPreviews.swift in Sources */,
 				6D1A161126C698C3EC66E6A5 /* PhoneAgent/AgentUI/ModelRequestErrorLabel.swift in Sources */,
+				AC41C6F1D0565471F7ADBF99 /* PhoneAgent/App/AgentUsageView.swift in Sources */,
 				6496EE54E44F4EE525F3D38B /* PhoneAgent/App/AttachmentPicker.swift in Sources */,
 				12EF34AFC57DFAD8F958C145 /* PhoneAgent/App/AttachmentViews.swift in Sources */,
 				83A8645CD8727E1165DC6508 /* PhoneAgent/App/ChatGPTLoopbackProbe.swift in Sources */,

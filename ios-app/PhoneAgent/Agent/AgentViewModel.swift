@@ -781,15 +781,9 @@ struct AgentRunServices {
         let scope = (selectedProvider as? PrivateVisionProvider)?.replayScope
             ?? (selectedProvider as? ChatGPTSubscriptionProvider)?.replayScope
         let storage: StoragePolicy = profile?.contextPolicy == .responseChain ? .responseChain : .none
-        // Older OpenRouter/Ollama catalogs used inputTokenLimit for a total window.
-        let reportsTotalWindow = profile?.providerKind == .openRouter || profile?.providerKind == .ollama
-        let inputLimit = reportsTotalWindow ? nil : metadata?.inputTokenLimit
-        let contextLimit = metadata?.contextTokenLimit ?? (reportsTotalWindow ? metadata?.inputTokenLimit : nil)
-        let planning = Self.contextPlanningBudget(default: inputLimit ?? contextLimit ?? ContextBudget.defaultPlanningTokens)
         let config = AgentConfiguration(model: selectedProvider.configuration.defaultModel ?? runSettings.model,
-            instructions: Self.systemPrompt(skills: skillSnapshot, language: Locale.preferredLanguages.first ?? "en"), scope: scope, storage: storage,
-            budget: ContextBudget(planningTokens: planning, hardInputTokens: inputLimit, hardContextTokens: contextLimit,
-                outputReserve: limits.maxOutputTokens ?? ContextBudget.defaultOutputReserve), maxOutputTokens: limits.maxOutputTokens,
+            instructions: Self.systemPrompt(language: Locale.preferredLanguages.first ?? "en"), scope: scope, storage: storage,
+            budget: Self.contextBudget(profile: profile, metadata: metadata), maxOutputTokens: limits.maxOutputTokens,
             cacheKey: conversationID.uuidString, maximumInferences: limits.maxTurns)
         let runner: AgentRuntime
         do {
@@ -804,6 +798,7 @@ struct AgentRunServices {
             return false
         }
         agent = runner
+        let skillNote = supportsTools ? SkillCatalog.discoveryNote(for: skillSnapshot) : nil
         let userItemID = sessions.conversation(conversationID)?.messages.last(where: { $0.runID == identity.runID && $0.role == .user })?.id ?? UUID()
         healthObserver = screenExecutionContext?.observeHealth { [weak self] in
             Task { @MainActor in
@@ -819,7 +814,7 @@ struct AgentRunServices {
                 }
                 if let usb = selectedBridge as? USBDeviceBridge { try await usb.arm() }
                 let handle = try await runner.startTurn(in: conversationID,
-                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images), turnID: identity.runID)
+                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images, contextNote: skillNote), turnID: identity.runID)
                 for await event in handle.events {
                     if Task.isCancelled { await runner.cancelTurn(identity.runID); break }
                     self?.observe(event, generation: token)
@@ -900,6 +895,15 @@ struct AgentRunServices {
         }
         if remoteRuntime == nil { endRemoteContinuity() }
         cancelRun(message: message, phase: interrupted ? .interrupted : .stopped)
+    }
+    static func contextBudget(profile: ProviderProfile?, metadata: DiscoveredModel?) -> ContextBudget {
+        // Older OpenRouter/Ollama catalogs used inputTokenLimit for a total window.
+        let reportsTotalWindow = profile?.providerKind == .openRouter || profile?.providerKind == .ollama
+        let inputLimit = reportsTotalWindow ? nil : metadata?.inputTokenLimit
+        let contextLimit = metadata?.contextTokenLimit ?? (reportsTotalWindow ? metadata?.inputTokenLimit : nil)
+        let planning = Self.contextPlanningBudget(default: inputLimit ?? contextLimit ?? ContextBudget.defaultPlanningTokens)
+        return ContextBudget(planningTokens: planning, hardInputTokens: inputLimit, hardContextTokens: contextLimit,
+                             outputReserve: AgentLimits().maxOutputTokens ?? ContextBudget.defaultOutputReserve)
     }
     private static func contextPlanningBudget(default value: Int) -> Int {
         #if DEBUG
@@ -996,7 +1000,11 @@ struct AgentRunServices {
         if activeActionCallID == childCallID { activeActionCallID = nil; publishActivity(.working) }
     }
     private func recordNestedModelUsage(_ usage: ModelUsage, generation token: UUID) {
-        guard generation == token, running else { return }
+        guard generation == token, running, let identity = runIdentity else { return }
+        do {
+            try sessions.usageStore(for: identity.conversationID).recordToolModelUsage(usage, turnID: identity.runID)
+            sessions.usageChanged(in: identity.conversationID)
+        } catch { storageWarning = String(localized: "Could not save model usage.") }
         mutate { record in
             if let total = usage.totalTokens { record.reportedTokens += max(0, total) }
         }
@@ -1116,6 +1124,11 @@ struct AgentRunServices {
     private func record(_ text: String, generation token: UUID) { guard generation == token, running else { return }; status = text; log(text) }
     private func observe(_ event: AgentRuntimeEvent, generation token: UUID) {
         guard generation == token, running, let identity = runIdentity, sessions.accepts(identity) else { return }
+        switch event {
+        case .responseCommitted, .compactionCompleted, .toolCompleted, .inferenceStarted, .resyncRequired:
+            sessions.usageChanged(in: identity.conversationID)
+        default: break
+        }
         if case .toolCompleted(let call, let result) = event {
             recordToolResult(call, result: result, generation: token)
             // This event follows AgentKit's durable commit. The earlier host
@@ -1408,19 +1421,11 @@ struct AgentRunServices {
         }
         return String(localized: "The task was interrupted.")
     }
-    static func systemPrompt(skills: [SkillPackage], language: String) -> String {
-        let metadata = skills.filter(\.enabled).sorted { ($0.name, $0.summary) < ($1.name, $1.summary) }.map {
-            ["name": $0.name, "description": $0.summary]
-        }
+    static func systemPrompt(language: String) -> String {
         let localization = Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [language]).first ?? "en"
         let bundle = Bundle.main.path(forResource: localization, ofType: "lproj").flatMap { Bundle(path: $0) } ?? .main
         let productName = bundle.localizedString(forKey: "CFBundleDisplayName", value: AppIdentity.displayName, table: "InfoPlist")
-        var prompt = "You are the AI assistant in \(productName), an iPhone app.\n" + systemPrompt
-        if !metadata.isEmpty {
-            let data = try! JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
-            prompt += "\nEnabled skills:\n" + String(decoding: data, as: UTF8.self)
-        }
-        // Keep language guidance and the per-run language after the catalog.
+        let prompt = "You are the AI assistant in \(productName), an iPhone app.\n" + systemPrompt
         return prompt + "\n" + languageInstructions + "\nDefault response language: \(language)."
     }
     static let systemPrompt = """

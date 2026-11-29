@@ -74,6 +74,13 @@ struct ToolPresentation {
     func cacheImage(_ url: URL, messageID: UUID) async throws -> StoredAttachment {
         try await model.cacheMessageImage(url, messageID: messageID, conversationID: sessionID)
     }
+    var usageRevision: Int { model.sessions.usageRevisions[sessionID, default: 0] }
+    func usageStatistics() async throws -> SessionUsageStatistics {
+        try await model.sessions.usageStatistics(for: sessionID)
+    }
+    var contextBudget: ContextBudget {
+        AgentViewModel.contextBudget(profile: selectedProvider, metadata: reasoningMetadata)
+    }
     var modelName: String { selectedModel.isEmpty ? String(localized: "Choose a provider and model") : selectedModel }
     func selectProvider(_ id: UUID) { model.selectProvider(id, in: sessionID) }
     func selectModel(_ name: String) { model.selectModel(name, in: sessionID) }

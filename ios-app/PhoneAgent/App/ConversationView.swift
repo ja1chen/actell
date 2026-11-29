@@ -1,8 +1,11 @@
 import SwiftUI
 import MarkdownUI
+import AgentKit
 
 struct ConversationView: View {
     @State private var browsingModels = false
+    @State private var showingContext = false
+    @State private var contextTokens: Int?
     @State private var showingModelSettings = false
     @StateObject private var presentation: AgentPresentationAdapter
     private let sidebarVisible: Bool
@@ -136,6 +139,14 @@ struct ConversationView: View {
                     Button(String(localized: "Cancel"), role: .cancel) {}
                 } message: {
                     Text(String(localized: "The conversation and its saved files will be deleted. This cannot be undone."))
+                }
+                .task(id: presentation.usageRevision) {
+                    guard session.mode == .live else { return }
+                    let result = try? await presentation.usageStatistics()
+                    if !Task.isCancelled { contextTokens = result?.contextTokens }
+                }
+                .sheet(isPresented: $showingContext) {
+                    contextUsage.details { showingContext = false }
                 }
                 .sheet(isPresented: $browsingModels) {
                     if let profile = presentation.selectedProvider {
@@ -495,7 +506,7 @@ struct ConversationView: View {
                 HStack(alignment: .center, spacing: 4) {
                     if !focused { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
                     messageField
-                    if !focused { sendButton }
+                    if !focused { contextRingSpace; sendButton }
                 }
                 .padding(.leading, focused ? 10 : 4)
                 .padding(.trailing, focused ? 10 : 9)
@@ -503,6 +514,7 @@ struct ConversationView: View {
                     HStack(spacing: 8) {
                         Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
                         Spacer(minLength: 0)
+                        contextRingSpace
                         if session?.mode != .demo { modelPicker.font(.caption).foregroundStyle(.secondary) }
                         sendButton
                     }.padding(.leading, 4).padding(.trailing, 8)
@@ -512,10 +524,34 @@ struct ConversationView: View {
                 .overlay(alignment: .bottomLeading) {
                     attachmentButton.padding(.leading, 4).padding(.bottom, 6)
                 }
+                .overlayPreferenceValue(ContextRingBounds.self) { anchor in
+                    if let anchor {
+                        GeometryReader { geometry in
+                            let bounds = geometry[anchor]
+                            contextUsage.button { focused = false; showingContext = true }
+                                .position(x: bounds.midX, y: bounds.midY)
+                        }
+                    }
+                }
         }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
             .modifier(AttachmentImportModifier(presentation: presentation, busy: $importingAttachments,
                 failure: $attachmentFailure, pending: $pendingImports,
                 photos: $pickingPhotos, files: $pickingFiles))
+    }
+    private var contextUsage: ContextWindowUsage {
+        let typed = draft.isEmpty ? 0 : ContextEstimator.itemTokens([.message(role: .user, content: [.text(draft)])])
+        let used = contextTokens.map { tokens in
+            let (sum, overflow) = tokens.addingReportingOverflow(typed)
+            return overflow ? Int.max : sum
+        }
+        return ContextWindowUsage(used: used, budget: presentation.contextBudget.effectivePlanning)
+    }
+    @ViewBuilder private var contextRingSpace: some View {
+        if session?.mode == .live {
+            Color.clear.frame(width: 44, height: 44)
+                .anchorPreference(key: ContextRingBounds.self, value: .bounds) { $0 }
+                .accessibilityHidden(true)
+        }
     }
     private var attachmentButton: some View {
         AttachmentPicker(presentation: presentation, busy: $importingAttachments, photos: $pickingPhotos, files: $pickingFiles)
@@ -696,4 +732,12 @@ private struct RemoteMarkdownImages: MarkdownUI.ImageProvider {
 }
 private struct NoRemoteInlineImages: MarkdownUI.InlineImageProvider {
     func image(with url: URL, label: String) async throws -> Image { Image(systemName: "photo") }
+}
+
+
+private struct ContextRingBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
 }

@@ -467,7 +467,7 @@ private actor RuntimeMemoryStore: SessionStore {
             let next = try await run(runtime, session: session); XCTAssertEqual(next.status, .completed)
         }
     }
-    func testDeviceObservationByteRetentionPreservesAttachmentsToolGroupsAndDisplayHistory() async throws {
+    func testDeviceObservationsStayInContextUntilSharedBudgetCompaction() async throws {
         let store = RuntimeMemoryStore(), session = UUID()
         let steps: [RuntimeFixtureProvider.Step] = (0..<6).map { .tools([.init(id: "screen-\($0)", name: "screenshot", arguments: "{}")]) } + [.text("finished")]
         let provider = RuntimeFixtureProvider(steps, chain: true)
@@ -478,28 +478,39 @@ private actor RuntimeMemoryStore: SessionStore {
         }
         let attachment = ModelImage(data: Data(repeating: 0x72, count: 2 * 1024 * 1024))
         let runtime = AgentRuntime(store: store, provider: provider,
-            configuration: .init(model: "fixture", storage: .responseChain, budget: .init(planningTokens: 1_000_000),
-                                 observationRetention: .init(maximumGroups: 2, maximumImageBytes: 5 * 1024 * 1024)), tools: [screenshot])
+            configuration: .init(model: "fixture", storage: .responseChain, budget: .init(planningTokens: 1_000_000)), tools: [screenshot])
         let handle = try await runtime.startTurn(in: session, input: .init(text: "inspect six frames", images: [attachment]))
         let result = await handle.result(); XCTAssertEqual(result.status, .completed)
         let state = try await store.loadContext(session)
         let images = state.items.flatMap { item -> [ModelImage] in if case .message(_, let parts) = item { return parts.compactMap { if case .image(let image) = $0 { return image }; return nil } }; return [] }
-        XCTAssertEqual(images.filter { $0.observationID != nil }.map(\.observationID), ["observation-screen-5"])
+        XCTAssertEqual(images.filter { $0.observationID != nil }.map(\.observationID), (0..<6).map { "observation-screen-\($0)" })
         XCTAssertEqual(images.filter { $0.observationID == nil }, [attachment])
         let calls = state.items.compactMap { item -> String? in if case .replay(.functionCall(let call)) = item { return call.id }; return nil }
         let results = state.items.compactMap { item -> String? in if case .functionResult(let id, _) = item { return id }; return nil }
         XCTAssertEqual(calls, (0..<6).map { "screen-\($0)" }); XCTAssertEqual(results, calls)
         try ContextProjection.validateClosedTools(state.items)
         let facts = try await store.readTransactions(session)
-        let transforms = facts.filter { $0.snapshot != nil }
-        XCTAssertEqual(transforms.count, 5); XCTAssertTrue(transforms.allSatisfy { $0.displayItems.isEmpty })
+        XCTAssertFalse(facts.contains { $0.snapshot != nil })
         XCTAssertEqual(facts.flatMap(\.toolResults).flatMap(\.outcome.images).count, 6)
-        let page = try await store.readPage(.init(sessionID: session)); XCTAssertEqual(page.items.filter { $0.role == "tool" }.count, 6)
         let requests = await provider.allRequests()
-        XCTAssertTrue(requests.dropFirst(2).allSatisfy { $0.context == .stateless }, "Replacing a media window must reset the prior server head")
-        XCTAssertTrue(requests.dropFirst(2).allSatisfy { request in
-            (request.input ?? []).contains { if case .message(_, let parts) = $0 { return parts.contains(.image(attachment)) }; return false }
-        })
+        XCTAssertEqual(requests.count, 7)
+        for (index, request) in requests.dropFirst().enumerated() {
+            guard case .previousResponse = request.context else { return XCTFail("Lost response chain after screenshot") }
+            let delta = try XCTUnwrap(request.input)
+            XCTAssertTrue(delta.contains { if case .functionResult("screen-\(index)", _) = $0 { return true }; return false })
+        }
+
+        // Reopen the same window with a budget below its accumulated image cost.
+        let next = AgentRuntime(store: store, provider: provider,
+            configuration: .init(model: "fixture", budget: .init(planningTokens: 8_000, outputReserve: 0, toolResultReserve: 0)))
+        let finished = try await run(next, session: session, text: "review the captures")
+        XCTAssertEqual(finished.status, .completed)
+        let after = try await store.readTransactions(session)
+        XCTAssertEqual(after.compactMap { $0.snapshot == nil ? nil : $0.kind }, [.contextCompacted])
+        let summaryCount = await provider.summaryCount()
+        XCTAssertGreaterThan(summaryCount, 0)
+        let page = try await store.readPage(.init(sessionID: session))
+        XCTAssertEqual(page.items.filter { $0.role == "tool" }.count, 6)
     }
     func testHostCancellationWithoutTaskCancellationStopsRemainingCallsAndEmptyToolTerminalDoesNotReuseNarration() async throws {
         let log = RuntimeToolLog(), store = RuntimeMemoryStore(), session = UUID()
@@ -515,7 +526,7 @@ private actor RuntimeMemoryStore: SessionStore {
         let empty = AgentRuntime(store: RuntimeMemoryStore(), provider: emptyProvider, configuration: .init(model: "fixture"))
         let completed = try await run(empty, session: UUID()); XCTAssertEqual(completed.status, .completed); XCTAssertEqual(completed.text, "")
     }
-    func testObservationRetentionNeverRewritesNativeCanonicalPrefix() async throws {
+    func testImagesAppendedAfterNativeCompactionPreserveCanonicalPrefix() async throws {
         let store = RuntimeMemoryStore(), provider = RuntimeFixtureProvider([]), session = UUID()
         let scope = ProviderReplayScope(provider: RuntimeFixtureProvider.name, endpoint: "https://example.invalid/v1", account: "fixture", model: "fixture", session: session)
         func image(_ id: String) -> ModelImage { var value = ModelImage(data: Data([1, 2, 3])); value.observationID = id; return value }
@@ -523,7 +534,7 @@ private actor RuntimeMemoryStore: SessionStore {
         _ = try await store.append(.init(sessionID: session, kind: .contextCompacted, snapshot: .init(scope: scope, items: prefix, preservedNativeItemCount: prefix.count)), expecting: 0)
         _ = try await store.append(.init(sessionID: session, kind: .recovery, contextItems: (0..<4).map { .message(role: .user, content: [.image(image("tail-\($0)"))]) }), expecting: 1)
         let runtime = AgentRuntime(store: store, provider: provider,
-                                  configuration: .init(model: "fixture", scope: scope, observationRetention: .init(maximumGroups: 1, maximumImageBytes: 1)))
+                                  configuration: .init(model: "fixture", scope: scope))
         _ = try await run(runtime, session: session)
         var state = try await store.loadContext(session)
         XCTAssertEqual(Array(state.items.prefix(prefix.count)), prefix); XCTAssertEqual(state.snapshot?.preservedNativeItemCount, prefix.count)
@@ -532,7 +543,7 @@ private actor RuntimeMemoryStore: SessionStore {
         state = try await store.loadContext(session)
         XCTAssertEqual(Array(state.items.prefix(prefix.count)), prefix); XCTAssertEqual(state.snapshot?.preservedNativeItemCount, prefix.count)
         let ids = state.items.flatMap { item -> [String] in if case .message(_, let content) = item { return content.compactMap { if case .image(let value) = $0 { return value.observationID }; return nil } }; return [] }
-        XCTAssertEqual(ids, ["native-image", "new-tail"])
+        XCTAssertEqual(ids, ["native-image", "tail-0", "tail-1", "tail-2", "tail-3", "new-tail"])
     }
     func testMissingPureCompactionThenScopeSwitchPreservesOriginalAndTailWithoutEffects() async throws {
         let session = UUID(), priorTurn = UUID(), tailTurn = UUID()

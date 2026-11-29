@@ -55,8 +55,7 @@ private final class AttachmentReceiptProvider: ModelProvider, @unchecked Sendabl
         let workspace = try model.sessions.workspaceDirectory(id)
         var imagePath = ""
         for request in provider.requests {
-            XCTAssertEqual(request.instructions, AgentViewModel.systemPrompt(skills: model.skills.enabledSnapshot,
-                language: Locale.preferredLanguages.first ?? "en"))
+            XCTAssertEqual(request.instructions, AgentViewModel.systemPrompt(language: Locale.preferredLanguages.first ?? "en"))
             let user = try XCTUnwrap(fixtureMessages(request).first { $0.role == .user && $0.content.contains("SYNTHETIC_FILE_CONTENT") })
             XCTAssertTrue(user.content.contains("initial working directory"))
             XCTAssertFalse(try XCTUnwrap(request.instructions).contains("attachment_files"))
@@ -169,7 +168,7 @@ private final class AttachmentReceiptProvider: ModelProvider, @unchecked Sendabl
         let encoded = String(decoding: body, as: UTF8.self)
         XCTAssertTrue(encoded.contains("AQ==")); XCTAssertTrue(encoded.contains("Ag==")); XCTAssertTrue(encoded.contains("Aw=="))
         XCTAssertEqual(body, try provider.prepareRequest(request, stream: true).httpBody,
-                       "Provider serialization preserves the prepared window; AgentKit commits observation retention separately")
+                       "Provider serialization preserves all images in the prepared window")
     }
     func testDiscoveryOnlyProtocolsRejectSendWithoutDroppingDraftOrLoadingCredentials() async throws {
         for kind in [ProviderKind.anthropic, .gemini] {

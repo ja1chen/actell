@@ -1334,6 +1334,22 @@
         }
       }
     },
+    "Usage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量"
+          }
+        }
+      }
+    },
     "All permissions are off" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2503,6 +2519,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内置技能不能删除"
+          }
+        }
+      }
+    },
+    "By conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By conversation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按会话查看"
+          }
+        }
+      }
+    },
+    "Cache hit rate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache hit rate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存命中率"
+          }
+        }
+      }
+    },
+    "Cached" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cached"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存"
           }
         }
       }
@@ -4372,6 +4436,22 @@
         }
       }
     },
+    "Context window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文窗口"
+          }
+        }
+      }
+    },
     "Continue in a new conversation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5234,6 +5314,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "后台片段 ID 注册失败"
+          }
+        }
+      }
+    },
+    "Could not save model usage." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save model usage."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能保存模型用量。"
           }
         }
       }
@@ -6868,6 +6964,22 @@
         }
       }
     },
+    "Used" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已用"
+          }
+        }
+      }
+    },
     "Execute a task" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7883,6 +7995,22 @@
         }
       }
     },
+    "Window size" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口大小"
+          }
+        }
+      }
+    },
     "Input coordinates are out of bounds" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7947,6 +8075,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输入需要有效坐标参照与本次动作授权"
+          }
+        }
+      }
+    },
+    "Input" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Input"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入"
           }
         }
       }
@@ -10008,6 +10152,22 @@
         }
       }
     },
+    "No model conversations yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No model conversations yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无模型会话。"
+          }
+        }
+      }
+    },
     "No models are available for this account" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10767,6 +10927,22 @@
         }
       }
     },
+    "Output" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出"
+          }
+        }
+      }
+    },
     "Output was truncated." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10780,6 +10956,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输出已截断。"
+          }
+        }
+      }
+    },
+    "Overview" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overview"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总体概览"
           }
         }
       }
@@ -14954,6 +15146,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "技能未能读取；已保留原存档，暂不能修改"
+          }
+        }
+      }
+    },
+    "Some conversations could not be included in the overview." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some conversations could not be included in the overview."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分会话的用量无法读取，未计入概览。"
           }
         }
       }
@@ -19866,6 +20074,22 @@
         }
       }
     },
+    "Total" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总量"
+          }
+        }
+      }
+    },
     "Touch service availability" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20083,6 +20307,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "超高"
+          }
+        }
+      }
+    },
+    "Unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不可用"
           }
         }
       }
@@ -20406,6 +20646,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最多保存 16 个客户端，请先撤销不再使用的客户端"
+          }
+        }
+      }
+    },
+    "Usage could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage could not be read."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取用量。"
           }
         }
       }
@@ -21883,6 +22139,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 App 期间"
+          }
+        }
+      }
+    },
+    "Percentage used" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Percentage used"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已用占比"
           }
         }
       }
