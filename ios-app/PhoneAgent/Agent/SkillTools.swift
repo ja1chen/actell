@@ -5,14 +5,6 @@ import ProviderCore
 /// Resolve skill names against the current library when loading.
 struct SkillCatalog: Sendable {
     let store: SkillStore
-    static func discoveryNote(for skills: [SkillPackage]) -> String {
-        let metadata = skills.filter(\.enabled).sorted { ($0.name, $0.summary) < ($1.name, $1.summary) }.map {
-            ["name": $0.name, "description": $0.summary]
-        }
-        let data = try! JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
-        return "\n\nEnabled skills for this turn (replaces previous listings):\n" + String(decoding: data, as: UTF8.self)
-    }
-
     @MainActor func load(named name: String) throws -> String {
         try Task.checkCancellation()
         let (package, directory) = try store.skill(named: name)

@@ -55,7 +55,8 @@ private final class AttachmentReceiptProvider: ModelProvider, @unchecked Sendabl
         let workspace = try model.sessions.workspaceDirectory(id)
         var imagePath = ""
         for request in provider.requests {
-            XCTAssertEqual(request.instructions, AgentViewModel.systemPrompt(language: Locale.preferredLanguages.first ?? "en"))
+            XCTAssertEqual(request.instructions, AgentViewModel.systemPrompt(skills: model.skills.enabledSnapshot,
+                language: Locale.preferredLanguages.first ?? "en"))
             let user = try XCTUnwrap(fixtureMessages(request).first { $0.role == .user && $0.content.contains("SYNTHETIC_FILE_CONTENT") })
             XCTAssertTrue(user.content.contains("initial working directory"))
             XCTAssertFalse(try XCTUnwrap(request.instructions).contains("attachment_files"))

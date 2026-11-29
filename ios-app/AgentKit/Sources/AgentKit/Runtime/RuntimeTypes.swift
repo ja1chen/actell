@@ -20,11 +20,7 @@ public struct TurnInput: Sendable {
     public let itemID: UUID
     public let text: String
     public let images: [ModelImage]
-    /// Host-supplied context for this turn, separate from the displayed user message.
-    public let contextNote: String?
-    public init(itemID: UUID = UUID(), text: String, images: [ModelImage] = [], contextNote: String? = nil) {
-        self.itemID = itemID; self.text = text; self.images = images; self.contextNote = contextNote
-    }
+    public init(itemID: UUID = UUID(), text: String, images: [ModelImage] = []) { self.itemID = itemID; self.text = text; self.images = images }
 }
 public struct SessionHandle: Sendable {
     public let id: UUID

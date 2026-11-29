@@ -112,9 +112,7 @@ private actor SessionEngine {
             try await ensureCompatibleScope()
             try check(token)
             let images = try input.images.map(materialize)
-            var content = [ModelInputContent.text(input.text)] + images.map(ModelInputContent.image)
-            if let note = input.contextNote { content.append(.text(note)) }
-            let userItem = ModelInputItem.message(role: .user, content: content)
+            let userItem = ModelInputItem.message(role: .user, content: [.text(input.text)] + images.map(ModelInputContent.image))
             try await commit(.init(sessionID: id, turnID: turnID, kind: .turnStarted, contextItems: [userItem],
                                    displayItems: [.init(id: input.itemID, turnID: turnID, role: "user", text: input.text)]))
             emit(.turnStarted(turnID))

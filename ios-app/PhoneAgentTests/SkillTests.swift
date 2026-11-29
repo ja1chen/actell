@@ -29,7 +29,7 @@ import ProviderCore
         XCTAssertThrowsError(try store.remove(creator.id))
         XCTAssertTrue(store.packages.isEmpty)
         let catalog = SkillCatalog(store: store)
-        let metadata = SkillCatalog.discoveryNote(for: store.enabledSnapshot)
+        let metadata = AgentViewModel.systemPrompt(skills: store.enabledSnapshot, language: "en")
         XCTAssertTrue(metadata.contains("ios-operation"))
         let body = try catalog.load(named: builtin.name)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
@@ -233,7 +233,7 @@ import ProviderCore
         let root = try directory(), store = SkillStore(directory: root, defaults: defaults)
         let item = try store.add(documents: ["SKILL.md": document, "references/guide.md": "REFERENCE_BODY"])
         let catalog = SkillCatalog(store: store)
-        let metadata = SkillCatalog.discoveryNote(for: store.enabledSnapshot)
+        let metadata = AgentViewModel.systemPrompt(skills: store.enabledSnapshot, language: "en")
         XCTAssertTrue(metadata.contains(item.name))
         XCTAssertFalse(metadata.contains("BODY_NOT_A_SUMMARY"))
         XCTAssertFalse(metadata.contains("REFERENCE_BODY"))
@@ -257,28 +257,33 @@ import ProviderCore
         let item = try store.add(documents: ["SKILL.md": document])
         var disabled = item
         disabled.enabled = false
-        let prompt = AgentViewModel.systemPrompt(language: "en")
+        let prompt = AgentViewModel.systemPrompt(skills: [disabled], language: "zh-Hans")
         XCTAssertFalse(prompt.contains(item.name))
         XCTAssertFalse(prompt.contains(item.summary))
-        let disabledNote = SkillCatalog.discoveryNote(for: [disabled])
-        XCTAssertEqual(disabledNote, SkillCatalog.discoveryNote(for: []))
-        XCTAssertTrue(disabledNote.hasSuffix("[]"))
-        let note = SkillCatalog.discoveryNote(for: [item])
-        let catalogLine = try XCTUnwrap(note.components(separatedBy: "\n").last)
+        XCTAssertEqual(prompt, AgentViewModel.systemPrompt(skills: [], language: "zh-Hans"))
+        XCTAssertTrue(prompt.hasSuffix("\nDefault response language: zh-Hans."))
+        let enabledPrompt = AgentViewModel.systemPrompt(skills: [item], language: "en")
+        XCTAssertFalse(enabledPrompt.contains(item.id.uuidString))
+        XCTAssertFalse(enabledPrompt.contains(item.revision))
+        let catalogLine = try XCTUnwrap(enabledPrompt.components(separatedBy: "\n").first { $0.hasPrefix("[{") })
         let metadata = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(catalogLine.utf8)) as? [[String: String]])
         XCTAssertEqual(metadata, [["name": item.name, "description": item.summary]])
-        let chinesePrompt = AgentViewModel.systemPrompt(language: "zh-Hans")
-        XCTAssertTrue(prompt.contains("\n" + AgentViewModel.systemPrompt))
-        XCTAssertEqual(prompt.split(separator: "\n").dropFirst().dropLast(),
+        XCTAssertFalse(enabledPrompt.contains("BODY_NOT_A_SUMMARY"))
+        let chinesePrompt = AgentViewModel.systemPrompt(skills: [item], language: "zh-Hans")
+        XCTAssertTrue(enabledPrompt.contains("\n" + AgentViewModel.systemPrompt))
+        XCTAssertEqual(enabledPrompt.split(separator: "\n").dropFirst().dropLast(),
                        chinesePrompt.split(separator: "\n").dropFirst().dropLast())
         for (language, name) in [("en", "Actell"), ("en-US", "Actell"), ("zh-Hans", "执言"), ("zh-Hans-CN", "执言")] {
-            let localized = AgentViewModel.systemPrompt(language: language)
+            let localized = AgentViewModel.systemPrompt(skills: [item], language: language)
             XCTAssertTrue(try XCTUnwrap(localized.components(separatedBy: "\n").first).contains(name))
             XCTAssertTrue(localized.hasSuffix("\nDefault response language: \(language)."))
         }
+        let catalogEnd = try XCTUnwrap(enabledPrompt.range(of: "}]", options: .backwards)).upperBound
+        let languageStart = try XCTUnwrap(enabledPrompt.range(of: "Follow the user's explicit language preference")).lowerBound
+        XCTAssertLessThan(catalogEnd, languageStart)
         let other = try store.add(documents: ["SKILL.md": document.replacingOccurrences(of: "Synthetic Guide", with: "Another Guide")])
-        XCTAssertEqual(SkillCatalog.discoveryNote(for: [item, other]),
-                       SkillCatalog.discoveryNote(for: [other, item]))
+        XCTAssertEqual(AgentViewModel.systemPrompt(skills: [item, other], language: "en"),
+                       AgentViewModel.systemPrompt(skills: [other, item], language: "en"))
     }
     func testCancelledImportAndStaleToolContextNeverRead() async throws {
         let store = SkillStore(inMemory: true), body = document
@@ -379,16 +384,6 @@ import ProviderCore
         XCTAssertTrue(tools.last?.result.contains("NEW_SKILL_BODY") == true)
         XCTAssertTrue(tools.contains { $0.result.contains("BODY_NOT_A_SUMMARY") })
         XCTAssertTrue(tools.contains { $0.result.contains("REFERENCE_BODY") })
-
-        let old = try store.skill(named: "Synthetic Guide").package
-        try store.setEnabled(false, id: old.id)
-        let renamed = "---\nname: Renamed Guide\ndescription: New description\n---\nNEW_SKILL_BODY"
-        try Data(renamed.utf8).write(to: root.appendingPathComponent("new-guide/SKILL.md"))
-        let followUp = "Check the updated catalog"
-        XCTAssertTrue(model.send(followUp, in: id, cloudConsent: true))
-        for _ in 0..<150 where model.running { try await Task.sleep(for: .milliseconds(30)) }
-        XCTAssertEqual(model.sessions.conversation(id)?.phase, .completed)
-        XCTAssertEqual(model.sessions.conversation(id)?.messages.last(where: { $0.role == .user })?.text, followUp)
     }
     func testBundledLocalSkillsLoadDirectoryReferencesAndStayImmutable() throws {
         let root = try directory(), folder = root.appendingPathComponent("personal-cli")
@@ -436,23 +431,12 @@ private struct SkillRoundTripProvider: ModelProvider {
     private func respond(_ request: ModelRequest) throws -> ModelResponse {
         let messages = fixtureMessages(request)
         let system = messages.filter { $0.role == .system }.map(\.content).joined(separator: "\n")
-        XCTAssertFalse(system.contains("Synthetic Guide"))
-        let user = try XCTUnwrap(messages.last(where: { $0.role == .user }))
-        let line = try XCTUnwrap(user.content.components(separatedBy: "\n").last)
-        let skills = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [[String: String]])
-        XCTAssertTrue(skills.contains { $0["name"] == "ios-operation" })
+        XCTAssertTrue(system.contains("Synthetic Guide"))
+        XCTAssertTrue(system.contains("Read synthetic fixtures"))
+        XCTAssertTrue(system.contains("ios-operation"))
         XCTAssertFalse(system.contains("search_skills"))
         XCTAssertFalse(system.contains("list_skills"))
         XCTAssertFalse(messages.filter { $0.role == .system }.contains { $0.content.contains("BODY_NOT_A_SUMMARY") })
-        if user.content.hasPrefix("Check the updated catalog") {
-            XCTAssertFalse(skills.contains { ["Synthetic Guide", "New Guide"].contains($0["name"] ?? "") })
-            XCTAssertTrue(skills.contains { $0 == ["name": "Renamed Guide", "description": "New description"] })
-            let firstTurn = try XCTUnwrap(messages.first(where: { $0.role == .user }))
-            XCTAssertTrue(firstTurn.content.contains("Synthetic Guide"))
-            XCTAssertFalse(firstTurn.content.contains("Renamed Guide"))
-            XCTAssertFalse(system.contains("Renamed Guide"))
-            return ModelResponse(text: "Updated catalog received", finishReason: .stop, request: request, providerName: Self.name)
-        }
         let results = messages.filter { $0.role == .tool }, stage = results.count
         if let first = results.first {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(first.content.utf8)) as? [String: Any])
@@ -463,6 +447,25 @@ private struct SkillRoundTripProvider: ModelProvider {
         }
         let name: String, arguments: [String: String]
         if stage == 0 {
+            // The SDK may append system instructions after the catalog. Read
+            // the complete JSON array rather than requiring an otherwise empty line.
+            let start = try XCTUnwrap(system.range(of: "[{")) .lowerBound
+            var depth = 0, quoted = false, escaped = false, end: String.Index?
+            for index in system[start...].indices {
+                let character = system[index]
+                if quoted {
+                    if escaped { escaped = false }
+                    else if character == "\\" { escaped = true }
+                    else if character == "\"" { quoted = false }
+                } else if character == "\"" { quoted = true }
+                else if character == "[" { depth += 1 }
+                else if character == "]" {
+                    depth -= 1
+                    if depth == 0 { end = system.index(after: index); break }
+                }
+            }
+            let metadata = system[start..<((try XCTUnwrap(end)))]
+            let skills = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(metadata.utf8)) as? [[String: String]])
             let skill = try XCTUnwrap(skills.first(where: { $0["name"] == "Synthetic Guide" }))
             XCTAssertEqual(Set(skill.keys), ["name", "description"])
             name = "load_skill"; arguments = ["name": skill["name"]!]

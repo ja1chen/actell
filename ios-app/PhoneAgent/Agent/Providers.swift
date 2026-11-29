@@ -288,10 +288,8 @@ struct SkillFixtureProvider: ModelProvider {
         let results = FixtureInput.results(request)
         let call: ModelToolCall
         if results.isEmpty {
-            guard let user = request.input?.last(where: {
-                if case .message(role: .user, _) = $0 { return true }; return false
-            }), case .message(_, let parts) = user, case .text(let note) = parts.last,
-                  let metadata = note.components(separatedBy: "\n").last,
+            let system = request.instructions ?? request.messages.filter { $0.role == .system }.map(\.content).joined(separator: "\n")
+            guard let metadata = system.components(separatedBy: "\n").first(where: { $0.hasPrefix("[{") }),
                   let skills = try JSONSerialization.jsonObject(with: Data(metadata.utf8)) as? [[String: String]],
                   let skill = skills.first(where: { $0["name"] == "Synthetic Guide" }) ?? skills.first,
                   let name = skill["name"] else { throw AppError.invalid("合成夹具未找到已启用技能") }
