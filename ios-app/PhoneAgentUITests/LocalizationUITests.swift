@@ -9,6 +9,10 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "-AppleLanguages", "(\(language))", "-AppleLocale", chinese ? "zh_CN" : "en_US"]
         app.launch()
+        let toggle = app.buttons["toggleSidebar"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(toggle.label, chinese ? "显示侧边栏" : "Show sidebar")
+        toggle.tap()
         let settings = app.buttons[chinese ? "设置" : "Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), app.debugDescription)
         settings.tap()
@@ -18,7 +22,7 @@ import XCTest
         XCTAssertTrue(app.switches["backgroundMechanism.audio"].exists)
         XCTAssertEqual(app.switches["backgroundMechanism.location"].label, chinese ? "定位" : "Location")
         capture("background-\(language)")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars[chinese ? "后台模式" : "Background mode"].buttons.element(boundBy: 0).tap()
         app.buttons["openProviders"].tap()
         XCTAssertTrue(app.navigationBars[chinese ? "供应商" : "Provider"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["addProvider"].tap()

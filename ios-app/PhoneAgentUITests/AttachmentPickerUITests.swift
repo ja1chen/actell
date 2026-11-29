@@ -1,11 +1,23 @@
 import XCTest
 
 @MainActor final class AttachmentPickerUITests: XCTestCase {
+    private func openSidebar(_ app: XCUIApplication) {
+        let toggle = app.buttons["toggleSidebar"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(app.buttons["sidebarNewConversation"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+    private func openDemoConversation(_ app: XCUIApplication) {
+        openSidebar(app)
+        let row = app.collectionViews["conversationList"].buttons["新建会话"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        row.tap()
+    }
     func testNativePickersCanCancelWithoutSending() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-demo-history", "--ui-test-light"]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch(); openDemoConversation(app)
         for title in ["添加照片", "添加文件"] {
             let plus = app.buttons["addAttachment"]
             plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -30,7 +42,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-demo-history", "--ui-test-light"]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch(); openDemoConversation(app)
         for _ in 0..<2 {
             if focused {
                 let input = app.textViews["messageInput"]
@@ -68,7 +80,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-demo-history", "--ui-test-dark"]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch(); openDemoConversation(app)
         if focused {
             let input = app.textViews["messageInput"]
             XCTAssertTrue(input.waitForExistence(timeout: 5))
@@ -102,7 +114,7 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-attachments", "--ui-test-dark"]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch(); openDemoConversation(app)
         let draft = app.scrollViews["draftAttachments"]
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["stopRun"].exists)

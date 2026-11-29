@@ -3569,6 +3569,23 @@
         }
       }
     },
+    "Close sidebar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close sidebar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭侧边栏"
+          }
+        }
+      }
+    },
     "Collapsed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7566,6 +7583,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法确认 HID 已释放，USB 连接已关闭；请核对设备后重新连接"
+          }
+        }
+      }
+    },
+    "Hide sidebar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide sidebar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏侧边栏"
           }
         }
       }
@@ -14739,6 +14773,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待命时显示实时活动"
+          }
+        }
+      }
+    },
+    "Show sidebar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show sidebar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示侧边栏"
           }
         }
       }

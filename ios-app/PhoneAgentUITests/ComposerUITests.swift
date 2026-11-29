@@ -6,7 +6,11 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-test-demo-history", "--ui-test-" + appearance]
-        app.launch(); app.staticTexts["新建会话"].tap()
+        app.launch()
+        let toggle = app.buttons["toggleSidebar"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5)); toggle.tap()
+        let row = app.collectionViews["conversationList"].buttons["新建会话"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription); row.tap()
         let input = app.textViews["messageInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap(); input.typeText("Synthetic tap")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))

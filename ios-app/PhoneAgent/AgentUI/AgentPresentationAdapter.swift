@@ -38,6 +38,7 @@ struct ToolPresentation {
     }
 
     var session: AgentConversation? { model.sessions.conversation(sessionID) }
+    var isDraft: Bool { model.sessions.isDraft(sessionID) }
     /// Root of this conversation's workspace, for opening files the model
     /// links in replies.
     var workspaceRoot: URL? { try? model.sessions.workspaceDirectory(sessionID) }

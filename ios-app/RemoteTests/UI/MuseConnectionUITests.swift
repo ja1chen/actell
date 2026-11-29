@@ -7,6 +7,8 @@ import XCTest
         app.launchArguments = ["--ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         defer { app.terminate() }
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5))
+        app.buttons["toggleSidebar"].tap()
         app.buttons["Settings"].tap()
         let entry = app.buttons["openMuseConnection"]
         for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
@@ -24,6 +26,8 @@ import XCTest
         app.launchArguments = ["--ui-testing", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + (flag.map { [$0] } ?? [])
         app.launchEnvironment.merge(environment, uniquingKeysWith: { _, new in new })
         app.launch()
+        XCTAssertTrue(app.buttons["toggleSidebar"].waitForExistence(timeout: 5))
+        app.buttons["toggleSidebar"].tap()
         app.buttons["设置"].tap()
         let entry = app.buttons["openMuseConnection"]
         for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
