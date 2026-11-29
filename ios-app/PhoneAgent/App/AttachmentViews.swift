@@ -99,7 +99,7 @@ struct AttachmentCard: View {
     }
 
     @ViewBuilder private var content: some View {
-        if showsRemove, let onRemove {
+        if showsRemove, onRemove != nil {
             ZStack(alignment: .topTrailing) {
                 tapCard
                 removeButton.padding(4)

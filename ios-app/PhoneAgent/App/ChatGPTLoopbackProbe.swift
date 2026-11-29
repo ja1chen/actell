@@ -12,6 +12,7 @@ import Network
     @Published private(set) var message = String(localized: "Local browser callback test: not started")
     private var listener: NWListener?
     private var browser: ASWebAuthenticationSession?
+    private var anchor: ASPresentationAnchor?
     private var safariView: SFSafariViewController?
     private var timeout: Task<Void, Never>?
     private var pending: ChatGPTAuthorizationAttempt?
@@ -74,6 +75,11 @@ import Network
                     } else { self.finish(String(localized: "Local browser callback test: system session ended")) }
                 }
             }
+            guard let anchor = activePresentationAnchor() else {
+                finish(String(localized: "Local browser callback test: system browser could not start"))
+                return
+            }
+            self.anchor = anchor
             session.presentationContextProvider = self
             session.prefersEphemeralWebBrowserSession = true
             browser = session
@@ -123,11 +129,20 @@ import Network
         listener?.cancel(); listener = nil
         for connection in connections { connection.cancel() }; connections.removeAll()
         browser?.cancel(); browser = nil
+        anchor = nil
         safariView?.dismiss(animated: true); safariView = nil
     }
-    func safariViewControllerDidFinish(_ controller: SFSafariViewController) { cancel() }
+    nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        Task { @MainActor [weak self] in self?.cancel() }
+    }
+    private func activePresentationAnchor() -> ASPresentationAnchor? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let key = scenes.flatMap(\.windows).first(where: \.isKeyWindow) { return key }
+        if let any = scenes.flatMap(\.windows).first { return any }
+        return scenes.first.map(UIWindow.init(windowScene:))
+    }
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow } ?? UIWindow()
+        activePresentationAnchor() ?? anchor!
     }
 }
 

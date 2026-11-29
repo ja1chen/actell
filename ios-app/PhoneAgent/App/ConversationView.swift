@@ -723,11 +723,22 @@ private struct RemoteMarkdownImages: MarkdownUI.ImageProvider {
 
     func makeImage(url: URL?) -> some View {
         if let url, url.scheme?.lowercased() == "https", url.host?.isEmpty == false {
-            RemoteMessageImage(url: url, message: message, presentation: presentation)
+            RemoteMarkdownImageSlot(url: url, message: message, presentation: presentation)
         } else {
             Text(String(localized: "Image link is unavailable"))
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+private struct RemoteMarkdownImageSlot: View {
+    let url: URL
+    let message: ChatMessage
+    let presentation: AgentPresentationAdapter
+    nonisolated init(url: URL, message: ChatMessage, presentation: AgentPresentationAdapter) {
+        self.url = url; self.message = message; self.presentation = presentation
+    }
+    var body: some View {
+        RemoteMessageImage(url: url, message: message, presentation: presentation)
     }
 }
 private struct NoRemoteInlineImages: MarkdownUI.InlineImageProvider {

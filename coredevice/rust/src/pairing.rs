@@ -122,7 +122,7 @@ pub unsafe extern "C" fn coredevice_pairing_start(consent: u32, handle: *mut u64
             return INVALID;
         }
         if WORKERS
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
                 (n < 2).then_some(n + 1)
             })
             .is_err()

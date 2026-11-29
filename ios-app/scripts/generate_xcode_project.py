@@ -247,7 +247,9 @@ def generate():
                             INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription="Save the images you choose to your photo library.",
                             INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES",
                             INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents="YES",
-                            INFOPLIST_KEY_UILaunchScreen_Generation="YES")
+                            INFOPLIST_KEY_UILaunchScreen_Generation="YES",
+                            INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad="UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
+                            INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone="UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight")
             settings.update(ARCHS="arm64", ENABLE_USER_SCRIPT_SANDBOXING="NO",
                             HEADER_SEARCH_PATHS=["$(inherited)", "$(SRCROOT)/../coredevice/swift/Sources/CCoreDeviceBackend/include"],
                             OTHER_LDFLAGS=["$(inherited)", "-lcoredevice_backend", "-framework", "Security", "-framework", "SystemConfiguration", "-Wl,-u,_actell_python_main", "-Wl,-u,_actell_tool_main", "-Wl,-export_dynamic"],
@@ -292,7 +294,7 @@ def generate():
     products_group = add("Products", "PBXGroup", name="Products", children=products, sourceTree="<group>")
     main_group = add("RootGroup", "PBXGroup", children=groups + [products_group], sourceTree="<group>")
     common = dict(APP_DISPLAY_NAME="Actell", SDKROOT="iphoneos", IPHONEOS_DEPLOYMENT_TARGET="27.0", SWIFT_VERSION="5.0", SWIFT_STRICT_CONCURRENCY="complete", SWIFT_EMIT_LOC_STRINGS="YES",
-                  CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES", GCC_C_LANGUAGE_STANDARD="gnu17")
+                  CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES", COPY_PHASE_STRIP="NO", GCC_C_LANGUAGE_STANDARD="gnu17")
     project = add("Project", "PBXProject", attributes=dict(LastUpgradeCheck="2700", BuildIndependentTargetsInParallel="YES"),
                   buildConfigurationList=configs("Project", common), compatibilityVersion="Xcode 16.0", developmentRegion="en",
                   hasScannedForEncodings=0, knownRegions=["en", "zh-Hans", "Base"], mainGroup=main_group, productRefGroup=products_group,

@@ -1,17 +1,17 @@
 #if DEBUG
 import Foundation
 import CryptoKit
+import Synchronization
 
 /// Test-only issuer transport. Production JWS verification still runs; there is
 /// no "skip verification" path. Its keys are generated afresh and never persisted.
 final class ChatGPTOAuthUIFixture: ChatGPTHTTPClient, @unchecked Sendable {
-    private static let lock = NSLock()
-    private static var nonce = ""
+    private static let nonce = Mutex("")
     private let key = P256.Signing.PrivateKey()
     static func open(url: URL) {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), url.host == "auth.openai.com" else { return }
         let values = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        lock.withLock { nonce = values["nonce"] ?? "" }
+        nonce.withLock { $0 = values["nonce"] ?? "" }
         if ProcessInfo.processInfo.arguments.contains("--ui-test-chatgpt-auth-wait") { return }
         guard let redirect = values["redirect_uri"], let base = URL(string: redirect), base.host == "127.0.0.1", base.scheme == "http", base.path == "/auth/callback" else { return }
         var callback = URLComponents(url: base, resolvingAgainstBaseURL: false)!
@@ -30,7 +30,7 @@ final class ChatGPTOAuthUIFixture: ChatGPTHTTPClient, @unchecked Sendable {
             let now = Date().timeIntervalSince1970
             let publicKey = key.publicKey.x963Representation
             let header: [String: Any] = ["alg": "ES256", "kid": "local-test"]
-            let claims: [String: Any] = ["iss": ChatGPTIDTokenVerifier.issuer, "sub": "local-ui-subject", "email": "local-fixture@example.invalid", "aud": "oaiapp_actell_fixture", "nonce": Self.lock.withLock { Self.nonce }, "iat": now - 1, "exp": now + 3600]
+            let claims: [String: Any] = ["iss": ChatGPTIDTokenVerifier.issuer, "sub": "local-ui-subject", "email": "local-fixture@example.invalid", "aud": "oaiapp_actell_fixture", "nonce": Self.nonce.withLock { $0 }, "iat": now - 1, "exp": now + 3600]
             let signed = Self.base64(try JSONSerialization.data(withJSONObject: header)) + "." + Self.base64(try JSONSerialization.data(withJSONObject: claims))
             let signature = try key.signature(for: Data(signed.utf8)).rawRepresentation
             result = ["access_token": "local_fixture_access", "refresh_token": "local_fixture_refresh", "token_type": "Bearer", "expires_in": 3600, "id_token": signed + "." + Self.base64(invalid ? Data(repeating: 0, count: 64) : signature), "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"]

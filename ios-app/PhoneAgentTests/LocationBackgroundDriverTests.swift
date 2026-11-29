@@ -8,6 +8,10 @@ import CoreLocation
     var onEvent: ((LocationEvent) -> Void)?
     var starts = 0, stops = 0, requests = 0
     var steadyStates: [Bool] = []
+    var pendingServicesRefresh: (@Sendable @MainActor (Bool) -> Void)?
+    func refreshServicesEnabled(_ completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        pendingServicesRefresh = completion
+    }
     func start() { starts += 1 }
     func setSteadyState(_ steady: Bool) { steadyStates.append(steady) }
     func stop() { stops += 1; onEvent = nil }
@@ -101,6 +105,16 @@ import CoreLocation
         manager.servicesEnabled = false
         let disabled = LocationBackgroundDriver(registry: BackgroundExecutionRegistry(), configured: true, factory: { manager })
         disabled.setDemand(true, foreground: true); XCTAssertEqual(manager.starts, 0)
+        // Asynchronous off-main-thread services refresh pauses active demand and recovers when re-enabled.
+        let asyncManager = FakeLocationManager()
+        let asyncDriver = LocationBackgroundDriver(registry: BackgroundExecutionRegistry(), configured: true, factory: { asyncManager })
+        asyncDriver.setDemand(true, foreground: true)
+        XCTAssertEqual(asyncManager.starts, 1); XCTAssertEqual(asyncDriver.state, .starting)
+        asyncManager.pendingServicesRefresh?(false)
+        XCTAssertFalse(asyncDriver.servicesEnabled); XCTAssertEqual(asyncManager.stops, 1); XCTAssertEqual(asyncDriver.state, .pausedBySystem)
+        asyncManager.pendingServicesRefresh?(true)
+        XCTAssertTrue(asyncDriver.servicesEnabled); XCTAssertEqual(asyncManager.starts, 2); XCTAssertEqual(asyncDriver.state, .starting)
+        asyncDriver.setDemand(false, foreground: true)
     }
     func testRevocationRemovesOnlyLocationAndAllowOnceIsNotPersisted() {
         let registry = BackgroundExecutionRegistry(), manager = FakeLocationManager(), now = Date()

@@ -21,10 +21,10 @@ struct ReasoningMessageView: View {
 }
 
 private struct ConversationDisclosureActionKey: EnvironmentKey {
-    static let defaultValue: () -> Void = {}
+    static let defaultValue: @MainActor @Sendable () -> Void = {}
 }
 extension EnvironmentValues {
-    var conversationDisclosureChanged: () -> Void {
+    var conversationDisclosureChanged: @MainActor @Sendable () -> Void {
         get { self[ConversationDisclosureActionKey.self] }
         set { self[ConversationDisclosureActionKey.self] = newValue }
     }

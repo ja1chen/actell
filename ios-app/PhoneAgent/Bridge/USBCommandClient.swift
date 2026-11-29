@@ -145,7 +145,7 @@ struct USBInterfaceBinding {
     static func validateType(_ type: NWInterface.InterfaceType) throws {
         switch type {
         case .wiredEthernet, .other: break // .other additionally requires IFT_ETHER and no POINTOPOINT above.
-        default: throw AppError.unavailable(String(localized: "The static IP belongs to a \(type) interface and cannot be used for USB communication"))
+        default: throw AppError.unavailable(String(localized: "The static IP belongs to a \(String(describing: type)) interface and cannot be used for USB communication"))
         }
     }
     static func resolve(_ rows: [Row]) throws -> USBInterfaceBinding {
@@ -271,7 +271,7 @@ enum USBWire {
             }
         } else { reason = String(localized: "No unsatisfied reason") }
         let interfaces = path.availableInterfaces.map { "\($0.name)(\($0.type))" }.joined(separator: ", ")
-        return String(localized: "Path: \(path.status); reason: \(reason); available interfaces: \(interfaces.isEmpty ? String(localized: "None") : interfaces); IPv4: \(path.supportsIPv4 ? String(localized: "Yes") : String(localized: "No")).")
+        return String(localized: "Path: \(String(describing: path.status)); reason: \(reason); available interfaces: \(interfaces.isEmpty ? String(localized: "None") : interfaces); IPv4: \(path.supportsIPv4 ? String(localized: "Yes") : String(localized: "No")).")
     }
     static func receiptTimeout(isPing: Bool, inputInFlight: Bool) -> AppError {
         // A PING/STOP timeout also revokes any concurrent input, whose result

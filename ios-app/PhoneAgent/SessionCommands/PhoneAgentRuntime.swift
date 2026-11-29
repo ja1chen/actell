@@ -86,7 +86,7 @@ import Foundation
                 }
                 if let folder = try? initial.sessionDirectory(id),
                    let handle = try? FileHandle(forWritingTo: folder.appendingPathComponent("history.jsonl")) {
-                    try? handle.seekToEnd()
+                    _ = try? handle.seekToEnd()
                     try? handle.write(contentsOf: Data("{invalid committed record}\n".utf8))
                     try? handle.close()
                 }

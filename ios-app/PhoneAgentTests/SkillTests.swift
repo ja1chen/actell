@@ -8,7 +8,7 @@ import ProviderCore
     private lazy var defaults: UserDefaults = {
         let suite = "skill-tests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         return defaults
     }()
     private func directory() throws -> URL {

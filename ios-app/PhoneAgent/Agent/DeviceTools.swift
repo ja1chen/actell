@@ -473,6 +473,23 @@ actor ActionCoordinator {
     /// Remote entry shares the exact local validator, approval and Bridge path.
     /// The adapter holds the process-wide lease and admits only one call at a time.
     /// This actor fence additionally spans every suspension, including screenshots.
+    func executeRemote(name: String, parametersJSON: Data?, callID: String,
+                       expectedImageID: String?, deadline: Date) async throws -> ToolOutcome {
+        guard let parametersJSON,
+              let parameters = try? JSONSerialization.jsonObject(with: parametersJSON) as? [String: Any] else {
+            guard !remoteCallInFlight else { throw AppError.unavailable(String(localized: "A remote tool is running. Wait for it to finish.")) }
+            remoteFailureCode = nil
+            remoteFailureDiagnostics = [:]
+            remoteCallInFlight = true; remoteDeadline = deadline
+            defer { remoteCallInFlight = false; remoteDeadline = nil }
+            let error = AppError.invalid(String(localized: "Arguments could not be displayed"))
+            let message = recordFailure(error)
+            await toolFailed(callID: callID, message: message)
+            return .init(kind: DeviceTool.failureKind(error), content: message)
+        }
+        return try await executeRemote(name: name, parameters: parameters, callID: callID,
+                                       expectedImageID: expectedImageID, deadline: deadline)
+    }
     func executeRemote(name: String, parameters: [String: Any], callID: String,
                        expectedImageID: String?, deadline: Date) async throws -> ToolOutcome {
         guard !remoteCallInFlight else { throw AppError.unavailable(String(localized: "A remote tool is running. Wait for it to finish.")) }

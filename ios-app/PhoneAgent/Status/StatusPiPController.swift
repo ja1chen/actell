@@ -28,10 +28,10 @@ private final class AudioNotificationTokens: @unchecked Sendable {
     private var monitor: Task<Void, Never>?
     override init() {
         super.init()
-        for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.routeChangeNotification] {
+        for name in [AVAudioSession.didBecomeInactiveNotification, AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.routeChangeNotification] {
             observations.tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                let interrupted = notification.name == AVAudioSession.interruptionNotification &&
-                    (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.began.rawValue
+                let interrupted = notification.name == AVAudioSession.didBecomeInactiveNotification &&
+                    (notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext)?.source == .system
                 let reset = notification.name == AVAudioSession.mediaServicesWereResetNotification
                 let lostRoute = notification.name == AVAudioSession.routeChangeNotification &&
                     (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
@@ -159,6 +159,8 @@ extension AVPictureInPictureController: StatusPiPControlling {
     @Published private(set) var message = String(localized: "Status card is off by default")
     @Published var previewEnabled = false
     let displayLayer = AVSampleBufferDisplayLayer()
+    private let renderSynchronizer = AVSampleBufferRenderSynchronizer()
+    private let videoReceiver: AVSampleBufferVideoRenderer.Receiver
     let supported: Bool
     let backgroundModeConfigured = (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []).contains("audio")
     private let registry: BackgroundExecutionRegistry
@@ -191,21 +193,21 @@ extension AVPictureInPictureController: StatusPiPControlling {
         self.registry = registry; self.audioPlayback = audioPlayback ?? SilentTaskAudioPlayback()
         self.supported = supported ?? AVPictureInPictureController.isPictureInPictureSupported()
         self.audioSession = audioSession; self.controllerFactory = controllerFactory
+        displayLayer.videoGravity = .resizeAspect
+        renderSynchronizer.delaysRateChangeUntilHasSufficientMediaData = false
+        renderSynchronizer.setRate(1, time: .zero)
+        videoReceiver = renderSynchronizer.sampleBufferReceiver(adding: displayLayer.sampleBufferRenderer)
         super.init()
         self.audioPlayback.onStopped = { [weak self] in
             guard let self, let token = self.audioToken else { return }
             self.registry.revoke(token); self.audioActive = false; self.audioState = .interrupted
         }
-        displayLayer.videoGravity = .resizeAspect
-        var timebase: CMTimebase?
-        if CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase) == noErr, let timebase {
-            CMTimebaseSetTime(timebase, time: .zero); CMTimebaseSetRate(timebase, rate: 1); displayLayer.controlTimebase = timebase
-        }
-        for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification] {
+        for name in [AVAudioSession.didBecomeInactiveNotification, AVAudioSession.mediaServicesWereResetNotification] {
             notifications.tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                let ended = note.name == AVAudioSession.interruptionNotification &&
-                    (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.ended.rawValue
-                if !ended { Task { @MainActor [weak self] in self?.stop(); self?.pipState = .interrupted } }
+                let interrupted = note.name == AVAudioSession.didBecomeInactiveNotification &&
+                    (note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext)?.source == .system
+                let reset = note.name == AVAudioSession.mediaServicesWereResetNotification
+                if interrupted || reset { Task { @MainActor [weak self] in self?.stop(); self?.pipState = .interrupted } }
             })
         }
     }
@@ -312,7 +314,16 @@ extension AVPictureInPictureController: StatusPiPControlling {
     }
     func setPreviewEnabled(_ value: Bool) {
         previewEnabled = value
-        if value { render() } else { stop(); displayLayer.flushAndRemoveImage() }
+        if value {
+            render()
+        } else {
+            stop()
+            Task { [weak self] in
+                guard let self, !self.previewEnabled else { return }
+                await self.videoReceiver.flush(removingDisplayedImage: true)
+                if self.previewEnabled { self.render() }
+            }
+        }
     }
     func start() {
         guard demand.contains(.pictureInPicture), policy.shouldStart, !pipAttempted, !starting, !active,
@@ -363,8 +374,12 @@ extension AVPictureInPictureController: StatusPiPControlling {
         Task { @MainActor [weak self] in self?.reconcile() }
     }
     private func render() {
-        do { displayLayer.flushAndRemoveImage(); displayLayer.enqueue(try StatusFrameRenderer.sample(for: snapshot)); controller?.invalidatePlaybackState() }
-        catch { message = String(localized: "Could not create the status image") }
+        do {
+            let sample = try StatusFrameRenderer.sample(for: snapshot)
+            videoReceiver.flush()
+            _ = videoReceiver.enqueueImmediately(sample)
+            controller?.invalidatePlaybackState()
+        } catch { message = String(localized: "Could not create the status image") }
     }
     func setSystemPlayback(_ playing: Bool, suspended: Bool) {
         if !suspended { playback.playing = playing && policy.running }; controller?.invalidatePlaybackState()
@@ -428,7 +443,7 @@ extension StatusPiPController: AVPictureInPictureControllerDelegate, AVPictureIn
 }
 
 @MainActor enum StatusFrameRenderer {
-    static func sample(for snapshot: AgentStatusSnapshot) throws -> CMSampleBuffer {
+    static func sample(for snapshot: AgentStatusSnapshot) throws -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent> {
         let width = 640, height = 360
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
         let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
@@ -445,13 +460,19 @@ extension StatusPiPController: AVPictureInPictureControllerDelegate, AVPictureIn
             text(snapshot.phase.title, y: 143, size: 37, color: .systemTeal, weight: .bold)
             text(snapshot.detail, y: 216, size: 24, color: .white, weight: .regular)
         }
+        guard let cgImage = image.cgImage else { throw AppError.unavailable(String(localized: "Could not draw the status frame")) }
+        return try readySample(from: cgImage, width: width, height: height)
+    }
+    private nonisolated static func readySample(from cgImage: CGImage, width: Int, height: Int) throws -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent> {
         var pixel: CVPixelBuffer?
         let attributes: [CFString: Any] = [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]]
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &pixel) == kCVReturnSuccess, let pixel else { throw AppError.unavailable(String(localized: "Could not allocate the status frame")) }
-        CVPixelBufferLockBaseAddress(pixel, [])
-        defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
-        guard let context = CGContext(data: CVPixelBufferGetBaseAddress(pixel), width: width, height: height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixel), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), let cgImage = image.cgImage else { throw AppError.unavailable(String(localized: "Could not draw the status frame")) }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        do {
+            CVPixelBufferLockBaseAddress(pixel, [])
+            defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
+            guard let context = CGContext(data: CVPixelBufferGetBaseAddress(pixel), width: width, height: height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixel), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else { throw AppError.unavailable(String(localized: "Could not draw the status frame")) }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
         var description: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixel, formatDescriptionOut: &description) == noErr, let description else { throw AppError.unavailable(String(localized: "Could not format the status frame")) }
         var timing = CMSampleTimingInfo(duration: CMTime(seconds: 1, preferredTimescale: 600), presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
@@ -462,6 +483,6 @@ extension StatusPiPController: AVPictureInPictureControllerDelegate, AVPictureIn
             let dictionary = unsafeBitCast(CFArrayGetValueAtIndex(array, 0), to: CFMutableDictionary.self)
             CFDictionarySetValue(dictionary, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(), Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
-        return sample
+        return CMReadySampleBuffer(unsafeBuffer: sample)
     }
 }

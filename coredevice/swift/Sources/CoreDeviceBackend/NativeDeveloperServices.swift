@@ -33,7 +33,7 @@ public enum NativePerformanceTrace {
         }
     }
     public static func begin(_ stage: Stage) -> Span { Span(stage: stage, observer: observer) }
-    public static func measure<T>(_ stage: Stage, _ work: () async throws -> T) async rethrows -> T {
+    public static func measure<T>(_ stage: Stage, isolation: isolated (any Actor)? = #isolation, _ work: () async throws -> T) async rethrows -> T {
         let span = begin(stage)
         do { let result = try await work(); span.end(); return result }
         catch { span.end(succeeded: false); throw error }
@@ -795,8 +795,11 @@ final class CoreDeviceVideoDecoder: @unchecked Sendable {
             guard created == noErr else { throw NativeBackendError.screenshotFailure(stage: 20, cause: created == kVTInvalidSessionErr ? 13 : 14) }
             #if DEBUG
             if let session {
-                var hardware: CFTypeRef?
-                let queried = VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, allocator: kCFAllocatorDefault, valueOut: &hardware)
+                var raw: UnsafeMutableRawPointer?
+                let queried = withUnsafeMutablePointer(to: &raw) { pointer in
+                    VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, allocator: kCFAllocatorDefault, valueOut: pointer)
+                }
+                let hardware = queried == noErr ? raw.map { Unmanaged<AnyObject>.fromOpaque($0).takeRetainedValue() } : nil
                 NSLog("CoreDevice VT hardware query=%d value=%@", queried, String(describing: hardware))
             }
             #endif

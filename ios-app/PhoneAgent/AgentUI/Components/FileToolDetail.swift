@@ -148,7 +148,7 @@ struct FileToolDetailContent: View {
     }
 
     private static func diffText(_ lines: [DiffLine]) -> Text {
-        var text = Text(verbatim: "")
+        var result = AttributedString()
         for line in lines {
             let color: Color
             switch line.kind {
@@ -158,9 +158,11 @@ struct FileToolDetailContent: View {
             case .removed: color = Self.removedColor
             case .added: color = Self.addedColor
             }
-            text = text + Text(verbatim: line.kind.symbol + line.text + "\n").foregroundColor(color)
+            var segment = AttributedString(line.kind.symbol + line.text + "\n")
+            segment[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = color
+            result.append(segment)
         }
-        return text
+        return Text(result)
     }
 
     private static func plainDiffText(_ lines: [DiffLine]) -> String {

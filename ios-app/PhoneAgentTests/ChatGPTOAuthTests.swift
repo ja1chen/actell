@@ -31,10 +31,10 @@ private actor OAuthFixture: ChatGPTHTTPClient {
         let p = key.publicKey.x963Representation
         return try JSONSerialization.data(withJSONObject: ["keys": [["kid": "test", "kty": "EC", "crv": "P-256", "alg": "ES256", "x": b64(p.subdata(in: 1..<33)), "y": b64(p.subdata(in: 33..<65))]]])
     }
-    func jwt(client: String, changes: [String: Any] = [:]) throws -> String {
+    func jwt(client: String, changes: [String: ProviderCore.JSONValue] = [:]) throws -> String {
         let now = Date().timeIntervalSince1970
         var claims: [String: Any] = ["iss": ChatGPTIDTokenVerifier.issuer, "aud": client, "sub": subject, "email": "same@example.invalid", "nonce": nonce, "iat": now - 1, "exp": now + 3600]
-        claims.merge(changes) { _, b in b }
+        claims.merge(changes.mapValues(\.foundation)) { _, b in b }
         let signed = b64(try JSONSerialization.data(withJSONObject: ["alg": "ES256", "kid": "test"])) + "." + b64(try JSONSerialization.data(withJSONObject: claims))
         return signed + "." + b64(invalidSignature ? Data(repeating: 0, count: 64) : try key.signature(for: Data(signed.utf8)).rawRepresentation)
     }
@@ -64,19 +64,23 @@ private final class FaultingOAuthStorage: ChatGPTCredentialStorage, @unchecked S
 }
 
 final class ChatGPTOAuthTests: XCTestCase {
-    private func callback(_ p: ChatGPTPendingAuthorization, client: String = "oaiapp_A") -> URL { URL(string: p.attempt.redirect.absoluteString + "?state=\(p.attempt.state)&code=fixture&client_id=\(client)")! }
-    private func login(_ manager: ChatGPTAccountManager, _ http: OAuthFixture, profile: UUID, client: String = "oaiapp_A", subject: String = "subject-A", add: Bool = false, scope: String? = nil) async throws -> String {
+    private static func callback(_ p: ChatGPTPendingAuthorization, client: String = "oaiapp_A") -> URL { URL(string: p.attempt.redirect.absoluteString + "?state=\(p.attempt.state)&code=fixture&client_id=\(client)")! }
+    private static func login(_ manager: ChatGPTAccountManager, _ http: OAuthFixture, profile: UUID, client: String = "oaiapp_A", subject: String = "subject-A", add: Bool = false, scope: String? = nil) async throws -> String {
         let p = try await manager.begin(profileID: profile, redirect: URL(string: "http://127.0.0.1:3456/auth/callback")!, addAccount: add)
         await http.setup(nonce: p.attempt.nonce, subject: subject, scope: scope)
         try await manager.finish(p.id, callback: callback(p, client: client))
         let selected = try await manager.selectedAccount(profileID: profile)
         return try XCTUnwrap(selected)
     }
+    private func callback(_ p: ChatGPTPendingAuthorization, client: String = "oaiapp_A") -> URL { Self.callback(p, client: client) }
+    private func login(_ manager: ChatGPTAccountManager, _ http: OAuthFixture, profile: UUID, client: String = "oaiapp_A", subject: String = "subject-A", add: Bool = false, scope: String? = nil) async throws -> String {
+        try await Self.login(manager, http, profile: profile, client: client, subject: subject, add: add, scope: scope)
+    }
     func testES256IdentityClaimsSignatureAndAudienceFences() async throws {
         let http = OAuthFixture(); await http.setup(nonce: "expected")
         let jwks = try await http.jwks(), valid = try await http.jwt(client: "oaiapp_A")
         XCTAssertEqual(try ChatGPTIDTokenVerifier.verify(valid, jwks: jwks, clientID: "oaiapp_A", nonce: "expected").subject, "subject-A")
-        let cases: [[String: Any]] = [["iss": "https://other.invalid"], ["aud": "oaiapp_B"], ["nonce": "wrong"], ["exp": 1.0], ["iat": Date().timeIntervalSince1970 + 600], ["nbf": Date().timeIntervalSince1970 + 600], ["aud": ["oaiapp_A", "another"]], ["azp": "wrong"], ["sub": ""]]
+        let cases: [[String: ProviderCore.JSONValue]] = [["iss": .string("https://other.invalid")], ["aud": .string("oaiapp_B")], ["nonce": .string("wrong")], ["exp": .number(1.0)], ["iat": .number(Date().timeIntervalSince1970 + 600)], ["nbf": .number(Date().timeIntervalSince1970 + 600)], ["aud": .array([.string("oaiapp_A"), .string("another")])], ["azp": .string("wrong")], ["sub": .string("")]]
         for changes in cases {
             let jwt = try await http.jwt(client: "oaiapp_A", changes: changes)
             XCTAssertThrowsError(try ChatGPTIDTokenVerifier.verify(jwt, jwks: jwks, clientID: "oaiapp_A", nonce: "expected"))
@@ -166,7 +170,8 @@ final class ChatGPTOAuthTests: XCTestCase {
         do { try await manager.requireCurrent(old, profileID: id); XCTFail() } catch {}
         let p = try await manager.begin(profileID: id, redirect: URL(string: "http://127.0.0.1:3456/auth/callback")!)
         await http.setup(nonce: p.attempt.nonce); await http.delayAuthorization()
-        let finishing = Task { try await manager.finish(p.id, callback: self.callback(p)) }
+        let url = Self.callback(p)
+        let finishing = Task { try await manager.finish(p.id, callback: url) }
         try await Task.sleep(for: .milliseconds(20)); _ = try await manager.disconnect(profileID: id)
         do { try await finishing.value; XCTFail() } catch {}
         do { _ = try await manager.access(profileID: id); XCTFail() } catch {}
@@ -206,11 +211,22 @@ final class ChatGPTOAuthTests: XCTestCase {
 }
 
 private final class SubscriptionWireFixture: URLProtocol, @unchecked Sendable {
+    private final class State: @unchecked Sendable {
+        var contentType: String? = "text/event-stream"
+        var networkError: URLError.Code?
+        var body = Data(), status = 200, blocked = false, requests: [URLRequest] = [], stopped = 0
+    }
     static let lock = NSLock()
-    static var contentType: String? = "text/event-stream"
-    static var networkError: URLError.Code?
-    static var body = Data(), status = 200, blocked = false, requests: [URLRequest] = [], stopped = 0
-    static func reset(_ value: Data, status: Int = 200, blocked: Bool = false, contentType: String? = "text/event-stream", networkError: URLError.Code? = nil) { lock.withLock { body = value; self.status = status; self.blocked = blocked; self.contentType = contentType; self.networkError = networkError; requests = []; stopped = 0 } }
+    private static let state = State()
+    static var requests: [URLRequest] { state.requests }
+    static var stopped: Int { state.stopped }
+    static func reset(_ value: Data, status: Int = 200, blocked: Bool = false, contentType: String? = "text/event-stream", networkError: URLError.Code? = nil) {
+        lock.withLock {
+            state.body = value; state.status = status; state.blocked = blocked
+            state.contentType = contentType; state.networkError = networkError
+            state.requests = []; state.stopped = 0
+        }
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -221,13 +237,13 @@ private final class SubscriptionWireFixture: URLProtocol, @unchecked Sendable {
             while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: buffer.count); if n <= 0 { break }; data.append(contentsOf: buffer.prefix(n)) }
             captured.httpBody = data
         }
-        let v = Self.lock.withLock { Self.requests.append(captured); return (Self.body, Self.status, Self.blocked, Self.contentType, Self.networkError) }
+        let v = Self.lock.withLock { Self.state.requests.append(captured); return (Self.state.body, Self.state.status, Self.state.blocked, Self.state.contentType, Self.state.networkError) }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: v.1, httpVersion: "HTTP/1.1", headerFields: v.3.map { ["Content-Type": $0] } ?? [:])!, cacheStoragePolicy: .notAllowed)
         if !v.0.isEmpty { client?.urlProtocol(self, didLoad: v.0) }
         if let code = v.4 { client?.urlProtocol(self, didFailWithError: URLError(code)) }
         else if !v.2 { client?.urlProtocolDidFinishLoading(self) }
     }
-    override func stopLoading() { Self.lock.withLock { Self.stopped += 1 } }
+    override func stopLoading() { Self.lock.withLock { Self.state.stopped += 1 } }
 }
 extension ChatGPTOAuthTests {
     private func responseFrames(_ output: [[String: Any]], status: String = "completed", namespace: String = "actell", unknownEvents: Bool = false) throws -> Data {
@@ -684,7 +700,7 @@ extension ChatGPTOAuthTests {
         let ssl = NSError(domain: NSOSStatusErrorDomain, code: -9846,
                           userInfo: [NSLocalizedDescriptionKey: "SECRET_TOKEN https://SECRET_HOST"])
         let network = URLError(.networkConnectionLost, userInfo: [NSUnderlyingErrorKey: ssl,
-                                    NSURLErrorFailingURLStringErrorKey: "https://SECRET_HOST"])
+                                    NSURLErrorFailingURLErrorKey: URL(string: "https://SECRET_HOST")!])
         let line = LLMDiagnostics.failure(network, attempt: UUID(), stage: "stream.receive", shape: "event=none")
         XCTAssertTrue(line.contains("URLError code=-1005"))
         XCTAssertTrue(line.contains("tls=badRecordMac"))
@@ -748,7 +764,7 @@ extension ChatGPTOAuthTests {
     @MainActor
     func testSubscriptionScreenshotJPEGAndUserPNGUseSeparateResponsesImageInput() async throws {
         let http = OAuthFixture(), id = UUID(), manager = ChatGPTAccountManager(storage: ChatGPTMemoryStorage(), http: http)
-        let account = try await login(manager, http, profile: id)
+        let account = try await Self.login(manager, http, profile: id)
         let provider = try subscription(manager: manager, profileID: id, account: account); defer { provider.cancel() }
         let frame = try await DemoBridge().screenshot()
         let jpeg = try XCTUnwrap(UIImage(data: frame.png)?.jpegData(compressionQuality: 0.7))
@@ -798,7 +814,7 @@ extension ChatGPTOAuthTests {
     }
     @MainActor func testSubscriptionAdmissionSurvivesRunnerWrappingWithoutLeakingServerText() async throws {
         let http = OAuthFixture(), id = UUID(), manager = ChatGPTAccountManager(storage: ChatGPTMemoryStorage(), http: http)
-        let account = try await login(manager, http, profile: id)
+        let account = try await Self.login(manager, http, profile: id)
         let p = try subscription(manager: manager, profileID: id, account: account); defer { p.cancel() }
         let request = ModelRequest(model: "fixture", messages: [.user("task")])
         for status in [400, 401, 403, 404, 429, 502, 504] {

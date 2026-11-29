@@ -17,6 +17,7 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
     var servicesEnabled: Bool { get }
     var reducedAccuracy: Bool { get }
     var onEvent: ((LocationEvent) -> Void)? { get set }
+    func refreshServicesEnabled(_ completion: @escaping @Sendable @MainActor (Bool) -> Void)
     func requestWhenInUse()
     func start()
     func setSteadyState(_ steady: Bool)
@@ -24,16 +25,38 @@ enum LocationEvent: Sendable { case authorization, evidence([LocationEvidence]),
 }
 extension LocationManaging {
     func setSteadyState(_ steady: Bool) {}
+    func refreshServicesEnabled(_ completion: @escaping @Sendable @MainActor (Bool) -> Void) {}
 }
 
 /// No CLLocation crosses this adapter. Coordinates never enter app state or diagnostics.
 @MainActor final class NativeLocationManager: NSObject, LocationManaging, CLLocationManagerDelegate {
+    private static var cachedServicesEnabled = true
+    private static let servicesQueue = DispatchQueue(label: "actell.location.services", qos: .utility)
     private let manager = CLLocationManager()
     var onEvent: ((LocationEvent) -> Void)?
     var authorization: CLAuthorizationStatus { manager.authorizationStatus }
-    var servicesEnabled: Bool { CLLocationManager.locationServicesEnabled() }
+    var servicesEnabled: Bool {
+        let status = manager.authorizationStatus
+        if status == .authorizedWhenInUse || status == .authorizedAlways { return true }
+        return Self.cachedServicesEnabled
+    }
     var reducedAccuracy: Bool { manager.accuracyAuthorization == .reducedAccuracy }
     override init() { super.init(); manager.delegate = self }
+    func refreshServicesEnabled(_ completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        let status = manager.authorizationStatus
+        if status == .authorizedWhenInUse || status == .authorizedAlways {
+            Self.cachedServicesEnabled = true
+            completion(true)
+            return
+        }
+        Self.servicesQueue.async {
+            let enabled = CLLocationManager.locationServicesEnabled()
+            Task { @MainActor in
+                Self.cachedServicesEnabled = enabled
+                completion(enabled)
+            }
+        }
+    }
     func requestWhenInUse() { manager.requestWhenInUseAuthorization() }
     func start() {
         manager.activityType = .other
@@ -91,6 +114,8 @@ extension LocationManaging {
     private var demandEpoch = UUID()
     private var loggedSampleRejection = false
     private var lastUnreadyTrace: String?
+    private var servicesRefreshGeneration = 0
+    private var inRefresh = false
     var permissionAllowed = true
     init(registry: BackgroundExecutionRegistry, configured: Bool? = nil,
          factory: @escaping () -> any LocationManaging = { NativeLocationManager() },
@@ -115,11 +140,24 @@ extension LocationManaging {
     func refreshAuthorization() {
         let probe = manager ?? permissionManager ?? factory()
         authorization = probe.authorization; servicesEnabled = probe.servicesEnabled; reducedAccuracy = probe.reducedAccuracy
+        servicesRefreshGeneration += 1
+        let generation = servicesRefreshGeneration
+        inRefresh = true
+        defer { inRefresh = false }
+        probe.refreshServicesEnabled { [weak self] enabled in
+            guard let self, self.servicesRefreshGeneration == generation else { return }
+            guard self.servicesEnabled != enabled else { return }
+            self.servicesEnabled = enabled
+            if !self.inRefresh, self.wanted { self.applyDemand(wasWanted: true) }
+        }
     }
     func setDemand(_ wanted: Bool, foreground: Bool) {
         let wasWanted = self.wanted
         self.wanted = wanted; self.foreground = foreground
         refreshAuthorization()
+        applyDemand(wasWanted: wasWanted)
+    }
+    private func applyDemand(wasWanted: Bool) {
         guard wanted else { stop(); blockedAttempt = false; return }
         if !wasWanted { blockedAttempt = false }
         guard configured else { state = .failed; recordUnready("notConfigured"); return }

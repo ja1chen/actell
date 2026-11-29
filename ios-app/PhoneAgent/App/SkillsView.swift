@@ -97,7 +97,7 @@ private struct SkillDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let current = store.packages.first(where: { $0.id == skill.id }) {
-                Toggle(String(localized: "Enable"), isOn: Binding(get: { current.enabled }, set: setEnabled))
+                Toggle(String(localized: "Enable"), isOn: Binding(get: { current.enabled }, set: { setEnabled($0) }))
                     .accessibilityLabel(String(localized: "Enable \(skill.name)"))
                     .accessibilityIdentifier("enableSkill-" + skill.id.uuidString)
                     .disabled(model.hasBusySessions)

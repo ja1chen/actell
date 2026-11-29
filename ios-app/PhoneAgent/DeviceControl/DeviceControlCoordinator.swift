@@ -8,7 +8,7 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
 /// Coordinates pairing, connection ownership and media lifetime across VPN and NCM routes.
 @MainActor @Observable final class DeviceControlCoordinator: NSObject, @preconcurrency NetServiceDelegate {
     static let shared = DeviceControlCoordinator()
-    static let taskID = (Bundle.main.bundleIdentifier ?? "com.ja1chen.PhoneAgent") + ".pairing"
+    nonisolated static let taskID = (Bundle.main.bundleIdentifier ?? "com.ja1chen.PhoneAgent") + ".pairing"
     private let pairing = RemotePairingSession()
     private let backend = NativeDeveloperServices()
     private let client = NCMDiagnosticClient()
@@ -58,6 +58,7 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
     private let startMedia: @MainActor (NativeDeveloperServices) async throws -> Void
     private let stopMedia: @MainActor (NativeDeveloperServices) async throws -> Void
     private var job: Task<Void, Never>?
+    private var pairingSubmission: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var heartbeatEpoch = UUID()
     private var maintenanceBusy = false
@@ -132,11 +133,26 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
         guard !hasRecord else { message = String(localized: "Connect to \(route.connectionName)"); return }
         guard registeredBackgroundTask else { message = String(localized: "The system pairing task was not registered. Reopen the app."); return }
         guard #available(iOS 26.0, *) else { message = String(localized: "Interactive system pairing needs continued background tasks on iOS 26 or later"); return }
-        generation = UUID(); running = true; pairingActive = true; message = String(localized: "Requesting a background task for pairing. Please wait.")
+        let epoch = UUID()
+        generation = epoch; running = true; pairingActive = true; message = String(localized: "Requesting a background task for pairing. Please wait.")
+        pairingSubmission?.cancel()
+        pairingSubmission = Task { [weak self] in
+            defer { if self?.generation == epoch { self?.pairingSubmission = nil } }
+            do {
+                try Task.checkCancellation()
+                try await Self.submitPairingRequest()
+                if Task.isCancelled { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskID) }
+            } catch {
+                guard let self, self.generation == epoch, !Task.isCancelled else { return }
+                self.running = false; self.pairingActive = false
+                self.message = String(localized: "The system did not allow the background task. Keep the app open and try again.")
+            }
+        }
+    }
+    private nonisolated static func submitPairingRequest() async throws {
         let request = BGContinuedProcessingTaskRequest(identifier: Self.taskID, title: String(localized: "\(AppIdentity.displayName) pairing"), subtitle: String(localized: "Complete authorization in system Settings"))
         request.strategy = .fail
-        do { try BGTaskScheduler.shared.submit(request) }
-        catch { running = false; pairingActive = false; message = String(localized: "The system did not allow the background task. Keep the app open and try again.") }
+        try await BGTaskScheduler.shared.submitTaskRequest(request)
     }
     @available(iOS 26.0, *) private func begin(_ continued: BGContinuedProcessingTask) {
         guard pairingActive, running, job == nil else { continued.setTaskCompleted(success: false); return }
@@ -182,6 +198,7 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
         cancel(); message = String(localized: "Could not prepare pairing. Check local network access and try again.")
     }
     private func finishPairing(success: Bool) {
+        pairingSubmission?.cancel(); pairingSubmission = nil
         service?.stop(); service = nil; pairing.close(); pin = nil
         backgroundTask?.setTaskCompleted(success: success); backgroundTask = nil
         running = false; pairingActive = false; job = nil; hasRecord = store.exists
@@ -192,6 +209,7 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
         operationLease?.complete(success: false); operationLease = nil
         stopHeartbeat()
         generation = UUID(); controlSessionID = UUID(); agentOwner = nil; agentRuns.removeAll(); agentQueue.removeAll()
+        pairingSubmission?.cancel(); pairingSubmission = nil
         job?.cancel(); pairing.close(); service?.stop(); service = nil
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskID)
         if pairingActive { finishPairing(success: false) }
@@ -368,7 +386,7 @@ enum CoreDeviceControlError: Error { case unavailable(String), stopped }
                    let rect = node["frame"] as? [String: Double], let x = rect["x"], let y = rect["y"],
                    let width = rect["width"], let height = rect["height"],
                    let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
-                   scene.interfaceOrientation == .portrait {
+                   scene.effectiveGeometry.interfaceOrientation == .portrait {
                     let bounds = scene.screen.bounds
                     let sx = image.size.width / bounds.width, sy = image.size.height / bounds.height
                     let format = UIGraphicsImageRendererFormat(); format.scale = 1

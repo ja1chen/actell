@@ -198,7 +198,7 @@ fn launch(
     permissions: u32,
 ) -> Result<u64, i32> {
     WORKERS
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
             (n < 2).then_some(n + 1)
         })
         .map_err(|_| BUSY)?;
@@ -313,7 +313,7 @@ fn launch_lockdown(
     identity: crate::lockdown::ExistingIdentity,
 ) -> Result<u64, i32> {
     WORKERS
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
             (n < 2).then_some(n + 1)
         })
         .map_err(|_| BUSY)?;

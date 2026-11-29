@@ -111,7 +111,7 @@ enum AgentSessionPersistence {
         }
         var conversation: AgentConversation = try decode(encoded)
         guard conversation.id == sessionID, conversation.messages.isEmpty else { throw ConversationJournal.Failure.invalidFormat }
-        conversation.messages = try presentation.items.map { item in
+        conversation.messages = presentation.items.map { item in
             let values = item.metadata?.foundation as? [String: Any] ?? [:]
             var message: ChatMessage
             if case .object(let object)? = item.metadata, let encoded = object["appMessage"],

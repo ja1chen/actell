@@ -20,6 +20,7 @@ import AgentKit
     private(set) var stopping = false
     private var cleanup: Task<Void, Never>?
     private var healthObserver: UUID?
+    private var onImage: (@MainActor (FrameImage) -> Void)?
     private var onStop: (@MainActor () -> Void)?
 
     init(bridge: any DeviceBridge, persistent: Bool, directory: URL? = nil,
@@ -44,12 +45,12 @@ import AgentKit
             Task { await bridge.stop() }
             throw RemoteRPCError("checkpoint_unavailable", String(localized: "The Muse task could not be saved and has not started. Reopen Actell and try again."), underlying: error)
         }
-        self.onStop = onStop; running = true
+        self.onImage = onImage; self.onStop = onStop; running = true
         lifecycle.onPause = { [weak self] message in self?.stop(message: message, interrupted: true) }
         action = ActionCoordinator(bridge: bridge, limits: AgentLimits(),
             approve: { [weak self] request in await self?.authorize(request) ?? false },
             onImage: { [weak self] frame, _ in
-                await self?.receive(frame, callback: onImage)
+                await self?.receive(frame)
             },
             onReceipt: { message in diagnostics.record("remote.receipt " + message) },
             onExecuting: { [weak self] callID, _ in await self?.claim(callID) },
@@ -77,13 +78,15 @@ import AgentKit
         do { try approvalRecords.claimExecution(callID: callID, run: identity) }
         catch { stop(message: String(localized: "Muse authorization expired. No input was sent."), interrupted: true) }
     }
-    private func receive(_ frame: FrameImage, callback: @MainActor (FrameImage) -> Void) {
-        if running, !stopping { callback(frame) }
+    private func receive(_ frame: FrameImage) {
+        if running, !stopping { onImage?(frame) }
     }
     func executeRemoteTool(name: String, arguments: [String: Any], callID: String,
                            imageID: String?, deadline: Date) async throws -> ToolOutcome {
         guard running, !stopping, protectedDataAvailable, let action else { throw AppError.stopped }
-        let result = try await action.executeRemote(name: name, parameters: arguments, callID: callID,
+        let payload = JSONSerialization.isValidJSONObject(arguments)
+            ? try? JSONSerialization.data(withJSONObject: arguments) : nil
+        let result = try await action.executeRemote(name: name, parametersJSON: payload, callID: callID,
                                                     expectedImageID: imageID, deadline: deadline)
         if running, !stopping { try approvalRecords.finish(callID: callID, run: identity) }
         return result
@@ -104,6 +107,7 @@ import AgentKit
     func stop(message: String, interrupted: Bool = false, retainingMedia: Bool = false) {
         guard running, !stopping else { return }
         running = false; stopping = true
+        onImage = nil
         onStop?() // Fence the remote journal before transport cancellation.
         onStop = nil
         if let healthObserver { bridge.executionContext?.removeHealthObserver(healthObserver) }
