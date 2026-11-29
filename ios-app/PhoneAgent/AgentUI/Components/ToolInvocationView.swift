@@ -34,12 +34,16 @@ struct ToolInvocationView<Preview: View>: View {
                 } trailing: {
                     if configuration.tool.state != .succeeded { stateBadge }
                 }
-            } else {
+            } else if configuration.tool.state == .awaitingApproval {
                 HStack(spacing: 8) {
                     title
                     Spacer(minLength: 8)
                     stateBadge
                 }
+            } else {
+                // Normal progress states render the header alone; a running
+                // chip would only restate what the header already implies.
+                title
             }
         }
         .tint(.secondary)
@@ -59,8 +63,7 @@ struct ToolInvocationView<Preview: View>: View {
         .foregroundStyle(.secondary)
     }
 
-    // A result reads as data next to the secondary header, and every badge
-    // pairs its color with the state label so color is never the only carrier.
+    // A result reads as data next to the secondary header.
     private var stateBadge: some View {
         let color = badgeColor
         return Text(configuration.tool.state.label)
@@ -70,10 +73,14 @@ struct ToolInvocationView<Preview: View>: View {
             .background(color.opacity(0.15), in: Capsule())
     }
 
+    // Three chip colors: red marks rejected or failed outcomes, orange flags
+    // warnings and human-approval waits, and the secondary tint covers normal
+    // states. Every badge pairs its color with the state label so color is
+    // never the only carrier.
     private var badgeColor: Color {
         switch configuration.tool.state {
-        case .failed: .red
-        case .awaitingApproval, .denied: .orange
+        case .failed, .denied, .cancelled, .interrupted: .red
+        case .awaitingApproval, .outcomeUnknown: .orange
         default: .secondary
         }
     }
