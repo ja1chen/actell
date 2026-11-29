@@ -59,7 +59,7 @@ checkpoint restoration or background permission.
 
 ## Built-in skill
 
-PhoneAgent/BuiltinSkills/ios-operation/SKILL.md is shipped as an immutable bundle
+PhoneAgent/Skills/Builtin/ios-operation/SKILL.md is shipped as an immutable bundle
 resource. Its stable ID and content revision participate in the existing skill
 catalog and paginated load_skill path, without entering user-imported archives.
 Only metadata is attached initially. The system prompt retains authority and

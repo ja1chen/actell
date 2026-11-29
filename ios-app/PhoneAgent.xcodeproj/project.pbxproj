@@ -354,6 +354,7 @@
 		64B2B9C172E024F435311A4A /* PhoneAgent/App/MuseDevelopmentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/MuseDevelopmentView.swift; sourceTree = SOURCE_ROOT; };
 		65ADAE7D14530FA596D06473 /* PhoneAgent/Capture/LatestScreenFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Capture/LatestScreenFrame.swift; sourceTree = SOURCE_ROOT; };
 		65E26B2F31AA2230283C6B1A /* PhoneAgent/App/AttachmentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/AttachmentViews.swift; sourceTree = SOURCE_ROOT; };
+		66D0F523A379B2DE6F8D5FBA /* PhoneAgent/Skills */ = {isa = PBXFileReference; lastKnownFileType = folder; path = PhoneAgent/Skills; sourceTree = SOURCE_ROOT; };
 		67046D6B5A198D280856E279 /* PhoneAgent/LiveActivity/ActivityNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/LiveActivity/ActivityNavigation.swift; sourceTree = SOURCE_ROOT; };
 		6730E92F9CC0D2B8DF38B79C /* PhoneAgent/Storage/SkillStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Storage/SkillStore.swift; sourceTree = SOURCE_ROOT; };
 		673D8844567C203C3FDB5174 /* PhoneAgent/App/DeviceControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/DeviceControlsView.swift; sourceTree = SOURCE_ROOT; };
@@ -421,7 +422,6 @@
 		B23088ACBBA5D641D3711C54 /* RemoteTests/RemoteTransportTraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTests/RemoteTransportTraceTests.swift; sourceTree = SOURCE_ROOT; };
 		B2B89F7CB7E502F8E11E2FCE /* PhoneAgent/AgentUI/Components/ReasoningMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/AgentUI/Components/ReasoningMessageView.swift; sourceTree = SOURCE_ROOT; };
 		B2D8EDCEA6DB3459F77071FB /* PhoneAgent/Status/StatusPiPPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Status/StatusPiPPanel.swift; sourceTree = SOURCE_ROOT; };
-		B785A75BEA778B01850658C2 /* PhoneAgent/BuiltinSkills */ = {isa = PBXFileReference; lastKnownFileType = folder; path = PhoneAgent/BuiltinSkills; sourceTree = SOURCE_ROOT; };
 		B9F4CE956C328FA0AABF05BE /* PhoneAgent/Agent/SkillTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/Agent/SkillTools.swift; sourceTree = SOURCE_ROOT; };
 		BA05ADD5F544A1D224075126 /* RemoteTests/RemoteCoreDeviceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTests/RemoteCoreDeviceTests.swift; sourceTree = SOURCE_ROOT; };
 		BA6EB9C29C03A8882112D335 /* PhoneAgent/App/ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAgent/App/ConversationView.swift; sourceTree = SOURCE_ROOT; };
@@ -705,7 +705,7 @@
 				6B5ED6621F8A73CEA662FF5A /* PhoneAgent/Resources/curl-ca-bundle.pem */,
 				E508E5D56E68A7157853C5C9 /* PhoneAgent/PrivacyInfo.xcprivacy */,
 				6D5D9004797377E10C60545A /* Licenses */,
-				B785A75BEA778B01850658C2 /* PhoneAgent/BuiltinSkills */,
+				66D0F523A379B2DE6F8D5FBA /* PhoneAgent/Skills */,
 			);
 			name = PhoneAgent;
 			sourceTree = "<group>";
@@ -914,7 +914,7 @@
 				6BD257A8C37F8066C1D2497E /* Sources */,
 				2C7D5B2F99EC01905016A62F /* Frameworks */,
 				7ECA44F4398600971FDA4FB0 /* Resources */,
-				A8F0009E4D4DAD401FC52F84 /* Bundle built-in and local skills */,
+				3C8EEBF672C4915BF5B86BF3 /* Bundle built-in and local skills */,
 				24377AF6D807F39711643333 /* Package Python runtime */,
 				EF99470B232DF15AED82786B /* Embed App Extensions */,
 			);
@@ -1047,6 +1047,22 @@
 			shellPath = /bin/bash;
 			shellScript = "set -eu\n/usr/bin/python3 \"$SRCROOT/scripts/package_python_runtime.py\" --app \"$CODESIGNING_FOLDER_PATH\" --platform \"$PLATFORM_NAME\" --identity \"${EXPANDED_CODE_SIGN_IDENTITY:-}\"\n";
 		};
+		3C8EEBF672C4915BF5B86BF3 /* Bundle built-in and local skills */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle built-in and local skills";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Skills",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/usr/bin/python3 \"$SRCROOT/scripts/bundle_skills.py\" --builtin \"$SRCROOT/PhoneAgent/Skills/Builtin\" --examples \"$SRCROOT/PhoneAgent/Skills/Examples\" --local \"$SRCROOT/../local/skills\" --local-config \"$SRCROOT/../local/skills.json\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Skills\"\n";
+		};
 		85E010130616AACEA9912F10 /* Build CoreDevice backend */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1061,22 +1077,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "case \"$PLATFORM_NAME\" in\n iphoneos) mode=device ;;\n iphonesimulator) mode=simulator ;;\n *) exit 1 ;;\nesac\nbash \"$SRCROOT/../tools/build_coredevice_rust.sh\" \"$mode\"\n";
-		};
-		A8F0009E4D4DAD401FC52F84 /* Bundle built-in and local skills */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Bundle built-in and local skills";
-			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltinSkills",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "/usr/bin/python3 \"$SRCROOT/scripts/bundle_skills.py\" --builtin \"$SRCROOT/PhoneAgent/BuiltinSkills\" --local \"$SRCROOT/../local/skills\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BuiltinSkills\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

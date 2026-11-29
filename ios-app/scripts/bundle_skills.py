@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Bundle repository and optional local skills without stale build resources."""
+"""Bundle built-in, opted-in example, and optional local skills without stale build resources."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -70,29 +71,91 @@ def read_skill(folder):
     return documents
 
 
-def bundle_skills(builtin, local, output):
+def read_included_examples(local_config):
+    if local_config is None:
+        return []
+    if local_config.is_symlink():
+        raise ValueError(f"Skill config cannot be a symbolic link: {local_config}")
+    if not local_config.exists():
+        return []
+    try:
+        data = json.loads(local_config.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Invalid skill config JSON: {local_config}") from error
+    if not isinstance(data, dict):
+        raise ValueError(f"Skill config must be a JSON object: {local_config}")
+    include_examples = data.get("include_examples", [])
+    if not isinstance(include_examples, list) or not all(
+        isinstance(item, str) and item.strip() for item in include_examples
+    ):
+        raise ValueError(
+            f"Skill config 'include_examples' must be a list of non-empty strings: {local_config}"
+        )
+    for name in include_examples:
+        if (
+            name.startswith(".")
+            or name in IGNORED_DIR_NAMES
+            or name in (".", "..")
+            or any(c in name for c in ("/", "\\", ":"))
+        ):
+            raise ValueError(f"Invalid example skill name in {local_config}: {name}")
+    return include_examples
+
+
+def bundle_skills(builtin, local, output, examples=None, local_config=None):
     sources = {}
-    for root in (builtin, local):
-        if root.is_symlink():
-            raise ValueError(f"Skill roots cannot be symbolic links: {root}")
-        if not root.exists():
-            if root == builtin:
-                raise ValueError(f"Missing built-in skill folder: {root}")
+    if builtin.is_symlink():
+        raise ValueError(f"Skill roots cannot be symbolic links: {builtin}")
+    if not builtin.exists():
+        raise ValueError(f"Missing built-in skill folder: {builtin}")
+    for folder in sorted(builtin.iterdir()):
+        if folder.name.startswith(".") or folder.name in IGNORED_DIR_NAMES:
             continue
-        for folder in sorted(root.iterdir()):
-            if folder.name.startswith(".") or folder.name in IGNORED_DIR_NAMES:
-                continue
+        if folder.is_symlink():
+            raise ValueError(f"Skill folders cannot be symbolic links: {folder}")
+        if not folder.is_dir():
+            continue
+        if folder.name in sources:
+            raise ValueError(f"Duplicate skill folder: {folder.name}")
+        sources[folder.name] = read_skill(folder)
+
+    include_examples = read_included_examples(local_config)
+    if include_examples:
+        if examples is None:
+            raise ValueError("Example skill root is required when include_examples is configured")
+        if examples.is_symlink():
+            raise ValueError(f"Skill roots cannot be symbolic links: {examples}")
+        if not examples.is_dir():
+            raise ValueError(f"Missing example skill folder: {examples}")
+        for name in include_examples:
+            folder = examples / name
             if folder.is_symlink():
                 raise ValueError(f"Skill folders cannot be symbolic links: {folder}")
             if not folder.is_dir():
-                continue
-            if folder.name in sources:
-                raise ValueError(f"Duplicate built-in skill folder: {folder.name}")
-            sources[folder.name] = read_skill(folder)
+                raise ValueError(f"Missing configured example skill: {folder}")
+            if name in sources:
+                raise ValueError(f"Duplicate skill folder: {name}")
+            sources[name] = read_skill(folder)
+
+    if local is not None:
+        if local.is_symlink():
+            raise ValueError(f"Skill roots cannot be symbolic links: {local}")
+        if local.exists():
+            for folder in sorted(local.iterdir()):
+                if folder.name.startswith(".") or folder.name in IGNORED_DIR_NAMES:
+                    continue
+                if folder.is_symlink():
+                    raise ValueError(f"Skill folders cannot be symbolic links: {folder}")
+                if not folder.is_dir():
+                    continue
+                if folder.name in sources:
+                    raise ValueError(f"Duplicate skill folder: {folder.name}")
+                sources[folder.name] = read_skill(folder)
+
     output.parent.mkdir(parents=True, exist_ok=True)
     # Validate every package before replacing the previous generated resources.
     with tempfile.TemporaryDirectory(prefix=".skills-", dir=output.parent) as temporary:
-        staged = Path(temporary) / "BuiltinSkills"
+        staged = Path(temporary) / (output.name or "Skills")
         staged.mkdir()
         for name, documents in sources.items():
             for relative, text in documents.items():
@@ -109,10 +172,18 @@ def bundle_skills(builtin, local, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--builtin", type=Path, required=True)
+    parser.add_argument("--examples", type=Path)
     parser.add_argument("--local", type=Path, required=True)
+    parser.add_argument("--local-config", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    bundle_skills(args.builtin, args.local, args.output)
+    bundle_skills(
+        args.builtin,
+        args.local,
+        args.output,
+        examples=args.examples,
+        local_config=args.local_config,
+    )
 
 
 if __name__ == "__main__":

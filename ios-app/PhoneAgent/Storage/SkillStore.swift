@@ -79,7 +79,7 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
          builtinDirectory: URL? = nil) {
         self.defaults = inMemory ? nil : defaults
         self.directory = inMemory ? nil : directory ?? Self.localDirectory
-        self.builtinRoot = builtinDirectory ?? Bundle.main.url(forResource: "BuiltinSkills", withExtension: nil)
+        self.builtinRoot = builtinDirectory ?? Bundle.main.url(forResource: "Skills", withExtension: nil)
         reloadDisabledIDs()
         guard let root = self.directory else { return }
         do {
