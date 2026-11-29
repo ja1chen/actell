@@ -58,20 +58,21 @@ class TestDomainIsolation(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 generator.generate()
             graph = generator.objects
-            expected_sources = {
-                "PhoneAgentTests": {"PhoneAgentTests/CoreSmoke.swift", "TestSupport/SharedFixture.swift"},
-                "PhoneAgentUITests": {"PhoneAgentUITests/CoreUISmoke.swift"},
-                "RemoteTests": {"RemoteTests/NewRemoteFeature.swift", "TestSupport/SharedFixture.swift"},
-                "RemoteUITests": {"RemoteTests/UI/NewRemoteUI.swift"},
+            expected_sync_paths = {
+                "PhoneAgentTests": {"PhoneAgentTests", "TestSupport"},
+                "PhoneAgentUITests": {"PhoneAgentUITests"},
+                "RemoteTests": {"RemoteTests", "TestSupport"},
+                "RemoteUITests": {"RemoteTests/UI"},
             }
-            for target_name, expected in expected_sources.items():
-                phase = graph[generator.uid(target_name + "Sources")]
-                sources = {graph[graph[file]["fileRef"]]["path"] for file in phase["files"]}
-                self.assertEqual(sources, expected)
-            ui_group = generator.uid("RemoteUITestsGroup")
-            self.assertIn(ui_group, graph[generator.uid("RemoteTestsGroup")]["children"])
-            self.assertEqual(graph[ui_group]["name"], "UI")
-            self.assertNotIn(ui_group, graph[generator.uid("RootGroup")]["children"])
+            for target_name, expected in expected_sync_paths.items():
+                target = graph[generator.uid(target_name + "Target")]
+                sync_paths = {graph[group_id]["path"] for group_id in target["fileSystemSynchronizedGroups"]}
+                self.assertEqual(sync_paths, expected)
+            remote_group = graph[generator.uid("RemoteTestsGroup")]
+            remote_exceptions = [graph[exc_id] for exc_id in remote_group["exceptions"]]
+            self.assertEqual(len(remote_exceptions), 1)
+            self.assertEqual(remote_exceptions[0]["target"], generator.uid("RemoteTestsTarget"))
+            self.assertEqual(remote_exceptions[0]["membershipExceptions"], ["UI"])
             schemes = generator.ROOT / "PhoneAgent.xcodeproj/xcshareddata/xcschemes"
             for name, expected in [
                 ("PhoneAgent", {"PhoneAgentTests", "PhoneAgentUITests"}),

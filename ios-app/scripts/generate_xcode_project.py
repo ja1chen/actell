@@ -54,7 +54,7 @@ def serialize_project(project, project_name):
             return obj["productName"]
         if kind.endswith("BuildPhase"):
             return obj.get("name", kind.removeprefix("PBX").removesuffix("BuildPhase"))
-        if kind in ("PBXContainerItemProxy", "PBXTargetDependency"):
+        if kind in ("PBXContainerItemProxy", "PBXTargetDependency", "PBXFileSystemSynchronizedBuildFileExceptionSet"):
             return kind
         return obj.get("name", obj.get("path", ""))
 
@@ -164,6 +164,10 @@ def generate():
     ]
     packages.append(add("CommandKit", "XCLocalSwiftPackageReference", relativePath="CommandKit"))
     targets, groups, products = [], [], []
+    shared_group = add("SharedGroup", "PBXFileSystemSynchronizedRootGroup", path="Shared", sourceTree="<group>")
+    test_support_group = add("TestSupportGroup", "PBXFileSystemSynchronizedRootGroup", path="TestSupport", sourceTree="<group>")
+    coredevice_group = add("CoreDeviceBackendGroup", "PBXFileSystemSynchronizedRootGroup", name="CoreDeviceBackend",
+                           path="../coredevice/swift/Sources/CoreDeviceBackend", sourceTree="<group>")
     for name, extension, product_type, bundle_suffix in [
         ("PhoneAgent", "app", "application", ""),
         ("PhoneAgentTests", "xctest", "bundle.unit-test", "Tests"),
@@ -172,62 +176,39 @@ def generate():
         ("RemoteUITests", "xctest", "bundle.ui-testing", "RemoteUITests"),
         ("PhoneAgentLiveActivity", "appex", "app-extension", ".LiveActivity"),
     ]:
-        sources, children = [], []
-        source_root = ROOT / ("RemoteTests/UI" if name == "RemoteUITests" else name)
-        paths = list(source_root.rglob("*.swift"))
-        if name == "RemoteTests":
-            paths = [path for path in paths if path.relative_to(source_root).parts[0] != "UI"]
-        if name in ("PhoneAgentTests", "RemoteTests"):
-            paths += list((ROOT / "TestSupport").rglob("*.swift"))
-        if name in ("PhoneAgent", "PhoneAgentLiveActivity"):
-            paths += list((ROOT / "Shared").rglob("*.swift"))
-        for path in sorted(paths):
-            relative = Path(os.path.relpath(path, ROOT)).as_posix()
-            prefix = name if relative.startswith(("Shared/", "TestSupport/")) else ""
-            ref = add(prefix + relative, "PBXFileReference", lastKnownFileType="sourcecode.swift", path=relative, sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            sources.append(add(prefix + relative + "Build", "PBXBuildFile", fileRef=ref))
-        if name == "PhoneAgent":
-            for path in sorted((ROOT.parent / "coredevice/swift/Sources/CoreDeviceBackend").glob("*.swift")):
-                relative = "../coredevice/swift/Sources/CoreDeviceBackend/" + path.name
-                ref = add(relative, "PBXFileReference", lastKnownFileType="sourcecode.swift", path=relative, sourceTree="SOURCE_ROOT")
-                children.append(ref)
-                sources.append(add(relative + "Build", "PBXBuildFile", fileRef=ref))
-        resources = []
-        for path in sorted((ROOT / name).glob("*.xcassets")):
-            relative = Path(os.path.relpath(path, ROOT)).as_posix()
-            ref = add(relative, "PBXFileReference", lastKnownFileType="folder.assetcatalog", path=relative, sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            resources.append(add(relative + "Build", "PBXBuildFile", fileRef=ref))
-        catalogs = list((ROOT / name).rglob("*.xcstrings"))
-        if name in ("PhoneAgent", "PhoneAgentLiveActivity"):
-            catalogs += list((ROOT / "Shared").rglob("*.xcstrings"))
-        for path in sorted(catalogs):
-            relative = Path(os.path.relpath(path, ROOT)).as_posix()
-            ref = add((name if relative.startswith("Shared/") else "") + relative, "PBXFileReference", lastKnownFileType="text.json.xcstrings", path=relative, sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            resources.append(add((name if relative.startswith("Shared/") else "") + relative + "Build", "PBXBuildFile", fileRef=ref))
-        if name == "PhoneAgent":
-            ref = add("CommandDictionary", "PBXFileReference", lastKnownFileType="text.plist.xml", path="PhoneAgent/Resources/commandDictionary.plist", sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            resources.append(add("CommandDictionaryBuild", "PBXBuildFile", fileRef=ref))
-            ref = add("CurlCABundle", "PBXFileReference", lastKnownFileType="text", path="PhoneAgent/Resources/curl-ca-bundle.pem", sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            resources.append(add("CurlCABundleBuild", "PBXBuildFile", fileRef=ref))
-            ref = add("PrivacyManifest", "PBXFileReference", lastKnownFileType="text.xml", path="PhoneAgent/PrivacyInfo.xcprivacy", sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            resources.append(add("PrivacyBuild", "PBXBuildFile", fileRef=ref))
-            ref = add("Licenses", "PBXFileReference", lastKnownFileType="folder", path="Licenses", sourceTree="SOURCE_ROOT")
-            children.append(ref)
-            resources.append(add("LicensesBuild", "PBXBuildFile", fileRef=ref))
-            ref = add("Skills", "PBXFileReference", lastKnownFileType="folder", path="PhoneAgent/Skills", sourceTree="SOURCE_ROOT")
-            children.append(ref)
-        group = add(name + "Group", "PBXGroup", name="UI" if name == "RemoteUITests" else name,
-                    children=children, sourceTree="<group>")
+        sources, resources = [], []
+        sync_fields = dict(
+            path="RemoteTests/UI" if name == "RemoteUITests" else name,
+            sourceTree="<group>",
+        )
         if name == "RemoteUITests":
-            objects[uid("RemoteTestsGroup")]["children"].append(group)
-        else:
-            groups.append(group)
+            sync_fields["name"] = "RemoteUITests"
+        if name == "PhoneAgent":
+            exc = add("PhoneAgentSyncExceptions", "PBXFileSystemSynchronizedBuildFileExceptionSet",
+                      membershipExceptions=["BuiltinPlugins", "Info.plist", "Skills"], target=uid(name + "Target"))
+            sync_fields["exceptions"] = [exc]
+            sync_fields["explicitFolders"] = ["BuiltinPlugins", "Skills"]
+            licenses_ref = add("Licenses", "PBXFileReference", lastKnownFileType="folder", path="Licenses", sourceTree="SOURCE_ROOT")
+            groups.append(licenses_ref)
+            resources.append(add("LicensesBuild", "PBXBuildFile", fileRef=licenses_ref))
+        elif name == "PhoneAgentLiveActivity":
+            exc = add("PhoneAgentLiveActivitySyncExceptions", "PBXFileSystemSynchronizedBuildFileExceptionSet",
+                      membershipExceptions=["Info.plist"], target=uid(name + "Target"))
+            sync_fields["exceptions"] = [exc]
+        elif name == "RemoteTests":
+            exc = add("RemoteTestsSyncExceptions", "PBXFileSystemSynchronizedBuildFileExceptionSet",
+                      membershipExceptions=["UI"], target=uid(name + "Target"))
+            sync_fields["exceptions"] = [exc]
+            sync_fields["explicitFolders"] = ["UI"]
+        sync_group = add(name + "Group", "PBXFileSystemSynchronizedRootGroup", **sync_fields)
+        groups.append(sync_group)
+        synced_groups = [sync_group]
+        if name == "PhoneAgent":
+            synced_groups.extend([shared_group, coredevice_group])
+        elif name == "PhoneAgentLiveActivity":
+            synced_groups.append(shared_group)
+        elif name in ("PhoneAgentTests", "RemoteTests"):
+            synced_groups.append(test_support_group)
         file_type = {"app": "wrapper.application", "appex": "wrapper.app-extension", "xctest": "wrapper.cfbundle"}[extension]
         product = add(name + "Product", "PBXFileReference", explicitFileType=file_type,
                       includeInIndex=0, path=name + "." + extension, sourceTree="BUILT_PRODUCTS_DIR")
@@ -304,20 +285,21 @@ def generate():
             dependencies.append(add(name + "AppDependency", "PBXTargetDependency", target=uid("PhoneAgentTarget"), targetProxy=proxy))
         targets.append(add(name + "Target", "PBXNativeTarget", name=name, productName=name, productReference=product,
                            productType="com.apple.product-type." + product_type, buildConfigurationList=configs(name, settings),
-                           buildPhases=phases, buildRules=[], dependencies=dependencies, packageProductDependencies=package_products))
+                           buildPhases=phases, buildRules=[], dependencies=dependencies,
+                           fileSystemSynchronizedGroups=synced_groups, packageProductDependencies=package_products))
     config = add("SigningConfig", "PBXFileReference", lastKnownFileType="text.xcconfig", path="Config/Base.xcconfig", sourceTree="SOURCE_ROOT")
-    groups.append(config)
+    groups.extend([shared_group, test_support_group, coredevice_group, config])
     products_group = add("Products", "PBXGroup", name="Products", children=products, sourceTree="<group>")
     main_group = add("RootGroup", "PBXGroup", children=groups + [products_group], sourceTree="<group>")
     common = dict(APP_DISPLAY_NAME="Actell", SDKROOT="iphoneos", IPHONEOS_DEPLOYMENT_TARGET="27.0", SWIFT_VERSION="5.0", SWIFT_STRICT_CONCURRENCY="complete", SWIFT_EMIT_LOC_STRINGS="YES",
                   CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES", GCC_C_LANGUAGE_STANDARD="gnu17")
     project = add("Project", "PBXProject", attributes=dict(LastUpgradeCheck="2700", BuildIndependentTargetsInParallel="YES"),
-                  buildConfigurationList=configs("Project", common), compatibilityVersion="Xcode 14.0", developmentRegion="en",
+                  buildConfigurationList=configs("Project", common), compatibilityVersion="Xcode 16.0", developmentRegion="en",
                   hasScannedForEncodings=0, knownRegions=["en", "zh-Hans", "Base"], mainGroup=main_group, productRefGroup=products_group,
                   projectDirPath="", projectRoot="", targets=targets, packageReferences=packages)
     path = ROOT / "PhoneAgent.xcodeproj"
     path.mkdir(exist_ok=True)
-    (path / "project.pbxproj").write_text(serialize_project(dict(archiveVersion=1, classes={}, objectVersion=60, objects=objects, rootObject=project), path.stem))
+    (path / "project.pbxproj").write_text(serialize_project(dict(archiveVersion=1, classes={}, objectVersion=77, objects=objects, rootObject=project), path.stem))
     workspace = path / "project.xcworkspace"
     workspace.mkdir(exist_ok=True)
     (workspace / "contents.xcworkspacedata").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version="1.0"><FileRef location="self:"></FileRef></Workspace>\n')
