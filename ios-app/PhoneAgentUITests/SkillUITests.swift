@@ -1,6 +1,28 @@
 import XCTest
 
 @MainActor final class SkillUITests: XCTestCase {
+    func testBuiltInMemoryCanBeEnabledAndDisabledInSettings() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let sidebar = app.buttons["toggleSidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 8))
+        sidebar.tap()
+        app.buttons["Settings"].tap()
+        app.buttons["managePlugins"].tap()
+        let toggle = app.switches["enablePlugin-memory"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.switches.firstMatch.tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        app.navigationBars["Plugins"].buttons.firstMatch.tap()
+        app.buttons["managePlugins"].tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.switches.firstMatch.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+    }
+
     func testNativeImportInspectToggleConfirmDeleteAndRealSkillToolCard() {
         continueAfterFailure = false
         let app = XCUIApplication()

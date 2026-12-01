@@ -5,9 +5,26 @@ import ProviderCore
 /// Resolve skill names against the current library when loading.
 struct SkillCatalog: Sendable {
     let store: SkillStore
+    private let pluginEntries: [(package: SkillPackage, directory: URL)]
+
+    @MainActor init(store: SkillStore, pluginDirectories: [URL] = []) {
+        self.store = store
+        pluginEntries = pluginDirectories.compactMap { SkillStore.resourceEntry(at: $0) }
+    }
+
+    @MainActor var enabledSnapshot: [SkillPackage] {
+        let base = store.enabledSnapshot
+        return base + pluginSkills(alongside: base)
+    }
+
+    func pluginSkills(alongside base: [SkillPackage]) -> [SkillPackage] {
+        var names = Set(base.map(\.name))
+        return pluginEntries.map(\.package).filter { names.insert($0.name).inserted }
+    }
+
     @MainActor func load(named name: String) throws -> String {
         try Task.checkCancellation()
-        let (package, directory) = try store.skill(named: name)
+        let (package, directory) = try store.skill(named: name, pluginEntries: pluginEntries)
         guard let content = package.documents["SKILL.md"] else { throw AppError.invalid(String(localized: "Could not read the skill")) }
         var object: [String: Any] = ["skill_name": package.name, "resource": "SKILL.md",
                                    "content": content, "available_resources": package.resources]
@@ -26,7 +43,7 @@ struct SkillTool: AgentTool {
     let canRead: @Sendable () async -> Bool
     var onResult: (@Sendable (ToolInvocation, ToolOutcome) async -> Void)? = nil
     var description: String {
-        "Load the current SKILL.md of a built-in or local skill by name. Returns the complete document and its directory. Read referenced files with the read tool, resolving relative paths from that directory."
+        "Load the current SKILL.md of an available skill by name. Returns the complete document and its directory. Read referenced files with the read tool, resolving relative paths from that directory."
     }
     var descriptor: ToolDescriptor {
         .init(name: name, description: description, parameters: DeviceTool.schema(["name": DeviceTool.property("string", "Skill name from SKILL.md metadata")], required: ["name"]))

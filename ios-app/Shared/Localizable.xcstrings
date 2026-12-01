@@ -2489,6 +2489,22 @@
         }
       }
     },
+    "Built-in plugins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in plugins"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置插件"
+          }
+        }
+      }
+    },
     "Built-in skills" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2868,6 +2884,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "变更"
+          }
+        }
+      }
+    },
+    "Changes apply to new turns." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes apply to new turns."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开关从下一轮对话开始生效。"
           }
         }
       }
@@ -9320,6 +9352,22 @@
         }
       }
     },
+    "Memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆"
+          }
+        }
+      }
+    },
     "Message image" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11805,6 +11853,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PNG 编码不可用"
+          }
+        }
+      }
+    },
+    "Plugin skills" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plugin skills"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件技能"
+          }
+        }
+      }
+    },
+    "Plugins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plugins"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件"
           }
         }
       }
@@ -17884,6 +17964,22 @@
         }
       }
     },
+    "The plugin tool was not authorized." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The plugin tool was not authorized."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件工具未获得授权。"
+          }
+        }
+      }
+    },
     "The previous reasoning effort is no longer available. Choose a current level or the default." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21629,6 +21725,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在查看屏幕"
+          }
+        }
+      }
+    },
+    "Uses the selected model after a turn to save lasting preferences and facts on this device for future chats." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the selected model after a turn to save lasting preferences and facts on this device for future chats."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每轮对话结束后，使用所选模型整理长期偏好与事实，保存在此设备上，供之后的对话按需查阅。"
           }
         }
       }

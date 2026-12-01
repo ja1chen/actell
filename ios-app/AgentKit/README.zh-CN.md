@@ -4,7 +4,7 @@
 
 AgentKit 提供本地 Agent 运行时与会话历史，依赖 ProviderCore 的模型和协议类型。宿主负责注入模型服务、工具、授权与会话目录。加载会话只恢复数据，不执行工具，也不联系模型。
 
-原生 Swift 插件可以订阅 App 的会话、输入、工具、权限、压缩和回合结束事件。App 当前只启动主回合，AgentKit 为需要委派子代理的宿主提供单独入口。见 [Hooks 协议与注册示例](../../docs/agent/HOOKS.md)。
+原生 Swift 插件可以注册模型工具、提供技能目录并订阅生命周期事件。宿主解析技能资源并选择参与回合的插件。App 当前只启动主回合，AgentKit 另有委派回合入口。[插件与 Hooks 协议](../../docs/agent/HOOKS.md)
 
 `JSONLSessionStore` 在传入目录中直接保存唯一权威 `history.jsonl`。首行标识 schema 和 session，必要时携带迁移来源；后续行内联完整事务。文本、消息 metadata、草稿、附件引用、原生续接状态与压缩快照均在日志中。只有模型二进制图片单独存为 `attachments/<sha256>`，与宿主 UUID 附件目录并存。不另写会话 manifest、metadata 文件、history index 或事务 blob；清理冗余 metadata 文件不删除历史中的 metadata 字段。
 

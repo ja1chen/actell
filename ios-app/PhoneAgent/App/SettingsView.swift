@@ -12,6 +12,9 @@ struct SettingsView: View {
                     }.accessibilityIdentifier("openProviders")
                 }
                 Section(String(localized: "Extensions")) {
+                    NavigationLink { PluginsView(store: model.pluginStore) } label: {
+                        HStack(spacing: 12) { itemIcon("powerplug", .teal); Text(String(localized: "Plugins")) }
+                    }.accessibilityIdentifier("managePlugins")
                     NavigationLink { SkillsView(model: model, store: model.skills) } label: {
                         HStack(spacing: 12) { itemIcon("puzzlepiece.extension", .purple); Text(String(localized: "Skills")) }
                     }.accessibilityIdentifier("manageSkills")

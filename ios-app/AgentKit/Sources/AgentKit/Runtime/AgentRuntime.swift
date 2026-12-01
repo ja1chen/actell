@@ -7,11 +7,18 @@ public actor AgentRuntime {
     private let provider: any ModelProvider
     private let configuration: AgentConfiguration
     private let tools: [any AgentTool]
+    private let generatePluginText: CommittedAgentTurn.GenerateText?
     private let plugins: AgentPluginHost
     private var sessions: [UUID: SessionEngine] = [:]
     public init(store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration,
-                tools: [any AgentTool] = [], plugins: AgentPluginHost = AgentPluginHost()) {
-        self.store = store; self.provider = provider; self.configuration = configuration; self.tools = tools
+                tools: [any AgentTool] = [], plugins: AgentPluginHost = AgentPluginHost(),
+                generatePluginText: CommittedAgentTurn.GenerateText? = nil,
+                preparePluginTool: @Sendable (any AgentTool) -> (any AgentTool)? = { $0 }) {
+        self.store = store; self.provider = provider; self.configuration = configuration
+        var names = Set(tools.map { $0.descriptor.name })
+        let extensions = plugins.tools.compactMap(preparePluginTool).filter { names.insert($0.descriptor.name).inserted }
+        self.tools = tools + extensions
+        self.generatePluginText = generatePluginText
         self.plugins = plugins
     }
     public func createSession(id: UUID = UUID()) async throws -> UUID {
@@ -35,7 +42,7 @@ public actor AgentRuntime {
     }
     private func engine(_ id: UUID) -> SessionEngine {
         if let value = sessions[id] { return value }
-        let value = SessionEngine(id: id, store: store, provider: provider, configuration: configuration, tools: tools, plugins: plugins)
+        let value = SessionEngine(id: id, store: store, provider: provider, configuration: configuration, tools: tools, plugins: plugins, generatePluginText: generatePluginText)
         sessions[id] = value
         return value
     }
@@ -47,6 +54,8 @@ private actor SessionEngine {
     let provider: any ModelProvider
     let configuration: AgentConfiguration
     let tools: [any AgentTool]
+    let generatePluginText: CommittedAgentTurn.GenerateText?
+    var instructions: String
     let plugins: AgentPluginHost
     var restored = RestoredContext()
     var active: UUID?
@@ -56,9 +65,11 @@ private actor SessionEngine {
     var continuation: AsyncStream<AgentRuntimeEvent>.Continuation?
     var stopReason: StopReason?
     var lastFailedCompactionRevision: Int?
-    init(id: UUID, store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, tools: [any AgentTool], plugins: AgentPluginHost) {
+    init(id: UUID, store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, tools: [any AgentTool], plugins: AgentPluginHost, generatePluginText: CommittedAgentTurn.GenerateText?) {
         self.id = id; self.store = store; self.provider = provider; self.configuration = configuration; self.tools = tools
         self.plugins = plugins
+        self.generatePluginText = generatePluginText
+        self.instructions = configuration.instructions
     }
     var scope: ProviderReplayScope {
         configuration.scope ?? .init(provider: provider.identity.implementation, endpoint: provider.identity.endpoint.absoluteString,
@@ -120,7 +131,10 @@ private actor SessionEngine {
     func run(input: TurnInput, turnID: UUID, subagent: SubagentOrigin?, generation token: UUID, fence currentFence: ExecutionFence) async -> TurnResult {
         var finalText = ""
         var assistantID = UUID(), previewText = "", previewReasoning = ""
-        let context = AgentHookContext(sessionID: id, turnID: turnID, subagent: subagent)
+        let supplements = TurnInstructions()
+        let context = AgentHookContext(sessionID: id, turnID: turnID, subagent: subagent,
+                                       availableTools: Set(tools.map { $0.descriptor.name }), turnInstructions: nil)
+        defer { instructions = configuration.instructions }
         do {
             var names = Set<String>()
             for tool in tools { guard names.insert(tool.descriptor.name).inserted else { throw AgentRuntimeError.duplicateToolName(tool.descriptor.name) } }
@@ -134,7 +148,10 @@ private actor SessionEngine {
             if subagent == nil { try await openPluginSession(generation: token) }
             try check(token)
             let inputHook = subagent == nil ? plugins.hooks.userPromptSubmit : plugins.hooks.subagentStart
-            let feedback = await inputHook.feedback(context, input.submittedPrompt)
+            let submission = AgentHookContext(sessionID: id, turnID: turnID, subagent: subagent,
+                                              availableTools: context.availableTools, turnInstructions: supplements)
+            let feedback = await inputHook.feedback(submission, input.submittedPrompt)
+            instructions = await ([configuration.instructions] + supplements.parts).filter { !$0.isEmpty }.joined(separator: "\n\n")
             try check(token)
             let userItem = ModelInputItem.message(role: .user, content: [.text(input.text)] + images.map(ModelInputContent.image))
             try await commit(.init(sessionID: id, turnID: turnID, kind: .turnStarted,
@@ -164,7 +181,7 @@ private actor SessionEngine {
                 var request = ModelRequest(model: configuration.model, messages: [], temperature: configuration.temperature,
                                            maxTokens: configuration.maxOutputTokens, tools: tools.map(\.descriptor).sorted { $0.name < $1.name }.map(\.modelDefinition),
                                            reasoningEffort: configuration.reasoningEffort, id: inferenceID)
-                request.instructions = configuration.instructions; request.storage = configuration.storage
+                request.instructions = instructions; request.storage = configuration.storage
                 request.ownership = .init(turn: turnID, inference: inferenceID, attempt: UUID())
                 request.input = restored.items
                 if configuration.storage == .responseChain, let snapshot = restored.snapshot, snapshot.scope == scope,
@@ -258,6 +275,8 @@ private actor SessionEngine {
             }
             try check(token)
             try await commit(.init(sessionID: id, turnID: turnID, kind: .turnEnded))
+            let stopHook = subagent == nil ? plugins.hooks.stop : plugins.hooks.subagentStop
+            await stopHook.didCommit(context, .init(userPrompt: input.submittedPrompt, assistantMessage: finalText, generateText: generatePluginText))
             return finish(.init(turnID: turnID, status: .completed, text: finalText))
         } catch {
             let cancelled = error is CancellationError || token != generation || stopReason != nil
@@ -355,7 +374,7 @@ private actor SessionEngine {
         }
     }
     func conservativeEstimate() -> TokenEstimate {
-        ContextEstimator.estimate(items: restored.items, instructions: configuration.instructions,
+        ContextEstimator.estimate(items: restored.items, instructions: instructions,
                                   tools: tools.map(\.descriptor).sorted { $0.name < $1.name }.map(\.modelDefinition), revision: restored.revision)
     }
     func estimate() -> TokenEstimate {
@@ -389,7 +408,7 @@ private actor SessionEngine {
             let unchanged = CompactionOutcome(method: .unchanged, sourceRevision: sourceRevision, targetRevision: sourceRevision, beforeTokens: before, afterTokens: before)
             emit(.compactionCompleted(unchanged)); return unchanged
         }
-        let after = ContextEstimator.estimate(items: candidate.items, instructions: configuration.instructions, tools: tools.map(\.descriptor).map(\.modelDefinition)).tokens
+        let after = ContextEstimator.estimate(items: candidate.items, instructions: instructions, tools: tools.map(\.descriptor).map(\.modelDefinition)).tokens
         guard after < before else { throw AgentRuntimeError.invalidSummary("candidate does not reduce the request") }
         try await commit(.init(sessionID: id, turnID: active, kind: .contextCompacted, usage: candidate.usage,
                                snapshot: .init(scope: scope, items: candidate.items, preservedNativeItemCount: candidate.method == .native ? candidate.items.count : 0),

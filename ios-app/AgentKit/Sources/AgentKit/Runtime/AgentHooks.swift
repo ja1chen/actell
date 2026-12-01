@@ -4,6 +4,15 @@ import ProviderCore
 /// A compiled-in extension. The host installs plugin instances in the desired execution order.
 public protocol AgentPlugin: Sendable {
     func registerHooks(in hooks: inout AgentHooks)
+    var tools: [any AgentTool] { get }
+    /// Each directory contains a SKILL.md entry point and its resources.
+    var skillDirectories: [URL] { get }
+}
+
+public extension AgentPlugin {
+    func registerHooks(in hooks: inout AgentHooks) {}
+    var tools: [any AgentTool] { [] }
+    var skillDirectories: [URL] { [] }
 }
 
 public struct SubagentOrigin: Sendable, Equatable {
@@ -23,11 +32,30 @@ public struct AgentHookContext: Sendable {
     public let turnID: UUID?
     public let subagent: SubagentOrigin?
 
+    public let availableTools: Set<String>
+    private let turnInstructions: TurnInstructions?
+
+    /// Add guidance to this turn's requests without putting it in session history.
+    public func addTurnInstructions(_ text: String) async {
+        await turnInstructions?.append(text)
+    }
+
     public init(sessionID: UUID, turnID: UUID? = nil, subagent: SubagentOrigin? = nil) {
+        self.init(sessionID: sessionID, turnID: turnID, subagent: subagent, availableTools: [], turnInstructions: nil)
+    }
+
+    init(sessionID: UUID, turnID: UUID?, subagent: SubagentOrigin?, availableTools: Set<String>, turnInstructions: TurnInstructions?) {
+        self.availableTools = availableTools
+        self.turnInstructions = turnInstructions
         self.sessionID = sessionID
         self.turnID = turnID
         self.subagent = subagent
     }
+}
+
+actor TurnInstructions {
+    private(set) var parts: [String] = []
+    func append(_ text: String) { if !text.isEmpty { parts.append(text) } }
 }
 
 public enum SessionStartSource: String, Sendable { case startup, resume }
@@ -76,6 +104,8 @@ public struct AgentHook<Input: Sendable, Output: Sendable>: Sendable {
         registrations.append((predicate, handler))
     }
 
+    fileprivate mutating func append(_ other: Self) { registrations += other.registrations }
+
     var isEmpty: Bool { registrations.isEmpty }
 
     func dispatch(_ context: AgentHookContext, _ input: Input) async -> [Output] {
@@ -108,6 +138,65 @@ extension AgentHook where Output == String? {
     }
 }
 
+/// A successful turn, available only after its terminal transaction has been saved.
+public struct CommittedAgentTurn: Sendable {
+    public typealias GenerateText = @Sendable (_ instructions: String, _ input: String) async throws -> String
+    public let userPrompt: String
+    public let assistantMessage: String
+    public let generateText: GenerateText?
+    public init(userPrompt: String, assistantMessage: String, generateText: GenerateText? = nil) {
+        self.userPrompt = userPrompt
+        self.assistantMessage = assistantMessage
+        self.generateText = generateText
+    }
+
+    /// Use a separate transport so normal turn teardown cannot cancel plugin work.
+    public static func textGenerator(model: String, makeProvider: @escaping @Sendable () throws -> any ModelProvider,
+                                     onUsage: @escaping @Sendable (ModelUsage) async -> Void) -> GenerateText {
+        { instructions, input in
+            var request = ModelRequest(model: model, messages: [], tools: [])
+            request.instructions = instructions
+            request.input = [.message(role: .user, content: [.text(input)])]
+            let prepared = request
+            let response = try await StageDeadline.perform(seconds: AgentConfiguration.defaultStageTimeout) {
+                try await makeProvider().complete(prepared)
+            }
+            if let usage = response.usage { await onUsage(usage) }
+            guard response.status == .completed, response.toolCalls.isEmpty else {
+                throw AgentRuntimeError.invalidTerminal("Plugin text generation did not complete")
+            }
+            return response.text
+        }
+    }
+}
+
+public struct AgentStopHook: Sendable {
+    private var attempts: AgentHook<StopHookInput, String?>
+    fileprivate var committed: AgentHook<CommittedAgentTurn, Void>
+    public var name: String { attempts.name }
+    fileprivate init(_ name: String) {
+        attempts = .init(name)
+        committed = .init(name)
+    }
+    public mutating func register(matching predicate: @escaping AgentHook<StopHookInput, String?>.Matcher = { _, _ in true },
+                                  _ handler: @escaping AgentHook<StopHookInput, String?>.Handler) {
+        attempts.register(matching: predicate, handler)
+    }
+    public mutating func afterCommit(_ handler: @escaping AgentHook<CommittedAgentTurn, Void>.Handler) {
+        committed.register(handler)
+    }
+    func feedback(_ context: AgentHookContext, _ attempt: StopHookInput) async -> [String] {
+        await attempts.feedback(context, attempt)
+    }
+    func didCommit(_ context: AgentHookContext, _ turn: CommittedAgentTurn) async {
+        _ = await committed.dispatch(context, turn)
+    }
+    fileprivate mutating func append(_ other: Self) {
+        attempts.append(other.attempts)
+        committed.append(other.committed)
+    }
+}
+
 public struct AgentHooks: Sendable {
     public var sessionStart = AgentHook<SessionStartSource, String?>("SessionStart")
     public var sessionEnd = AgentHook<SessionEndReason, Void>("SessionEnd")
@@ -116,29 +205,91 @@ public struct AgentHooks: Sendable {
     public var permissionRequest = AgentHook<PermissionHookInput, PermissionHookDecision>("PermissionRequest")
     public var postToolUse = AgentHook<(invocation: ToolInvocation, outcome: ToolOutcome), String?>("PostToolUse")
     public var subagentStart = AgentHook<String, String?>("SubagentStart")
-    public var subagentStop = AgentHook<StopHookInput, String?>("SubagentStop")
+    public var subagentStop = AgentStopHook("SubagentStop")
     public var preCompact = AgentHook<CompactionTrigger, String?>("PreCompact")
     public var postCompact = AgentHook<PostCompactInput, Void>("PostCompact")
-    public var stop = AgentHook<StopHookInput, String?>("Stop")
+    public var stop = AgentStopHook("Stop")
+
+    fileprivate mutating func append(_ other: Self) {
+        sessionStart.append(other.sessionStart)
+        sessionEnd.append(other.sessionEnd)
+        userPromptSubmit.append(other.userPromptSubmit)
+        preToolUse.append(other.preToolUse)
+        permissionRequest.append(other.permissionRequest)
+        postToolUse.append(other.postToolUse)
+        subagentStart.append(other.subagentStart)
+        subagentStop.append(other.subagentStop)
+        preCompact.append(other.preCompact)
+        postCompact.append(other.postCompact)
+        stop.append(other.stop)
+    }
 }
 
-/// Share one host across runners that serve the same conversations, even when their providers change.
-public actor AgentPluginHost {
-    public nonisolated let hooks: AgentHooks
+/// An immutable selection. Snapshots can share the session state of individual plugins.
+public final class AgentPluginHost: Sendable {
+    public let hooks: AgentHooks
+    public let tools: [any AgentTool]
+    public let skillDirectories: [URL]
+    private let lifecycles: [PluginSessions]
+
+    public init(plugins: [any AgentPlugin] = []) {
+        var hooks = AgentHooks()
+        var lifecycles: [PluginSessions] = []
+        for plugin in plugins {
+            var registered = AgentHooks()
+            plugin.registerHooks(in: &registered)
+            hooks.append(registered)
+            if !registered.sessionStart.isEmpty || !registered.sessionEnd.isEmpty {
+                lifecycles.append(PluginSessions(hooks: registered))
+            }
+        }
+        self.hooks = hooks
+        self.lifecycles = lifecycles
+        self.tools = plugins.flatMap(\.tools)
+        self.skillDirectories = plugins.flatMap(\.skillDirectories)
+    }
+
+    public init(combining hosts: [AgentPluginHost]) {
+        var hooks = AgentHooks()
+        for host in hosts { hooks.append(host.hooks) }
+        self.hooks = hooks
+        self.lifecycles = hosts.flatMap(\.lifecycles)
+        self.tools = hosts.flatMap(\.tools)
+        self.skillDirectories = hosts.flatMap(\.skillDirectories)
+    }
+
+    func openingContext(for id: UUID, source: SessionStartSource) async -> [String] {
+        var result: [String] = []
+        for lifecycle in lifecycles { result += await lifecycle.openingContext(for: id, source: source) }
+        return result
+    }
+
+    func didOpen(_ id: UUID) async {
+        for lifecycle in lifecycles { await lifecycle.didOpen(id) }
+    }
+
+    public func endSession(_ id: UUID, reason: SessionEndReason = .closed) async {
+        for lifecycle in lifecycles { await lifecycle.endSession(id, reason: reason) }
+    }
+
+    /// The host calls this only when its own policy would ask for confirmation.
+    public func permissionDecision(_ context: AgentHookContext, for input: PermissionHookInput) async -> PermissionHookDecision {
+        let decisions = await hooks.permissionRequest.dispatch(context, input)
+        if decisions.contains(.deny) { return .deny }
+        return decisions.contains(.allow) ? .allow : .useHost
+    }
+}
+
+private actor PluginSessions {
+    let hooks: AgentHooks
+    init(hooks: AgentHooks) { self.hooks = hooks }
     private enum SessionState {
         case opening(Task<[String], Never>)
         case active
     }
     private var sessions: [UUID: SessionState] = [:]
 
-    public init(plugins: [any AgentPlugin] = []) {
-        var hooks = AgentHooks()
-        for plugin in plugins { plugin.registerHooks(in: &hooks) }
-        self.hooks = hooks
-    }
-
     func openingContext(for id: UUID, source: SessionStartSource) async -> [String] {
-        guard !hooks.sessionStart.isEmpty || !hooks.sessionEnd.isEmpty else { return [] }
         switch sessions[id] {
         case .active: return []
         case .opening(let task): return await task.value
@@ -154,16 +305,9 @@ public actor AgentPluginHost {
         if case .opening = sessions[id] { sessions[id] = .active }
     }
 
-    public func endSession(_ id: UUID, reason: SessionEndReason = .closed) async {
+    func endSession(_ id: UUID, reason: SessionEndReason) async {
         guard let state = sessions.removeValue(forKey: id) else { return }
         if case .opening(let task) = state { _ = await task.value }
         _ = await hooks.sessionEnd.dispatch(.init(sessionID: id), reason)
-    }
-
-    /// The host calls this only when its own policy would ask for confirmation.
-    public nonisolated func permissionDecision(_ context: AgentHookContext, for input: PermissionHookInput) async -> PermissionHookDecision {
-        let decisions = await hooks.permissionRequest.dispatch(context, input)
-        if decisions.contains(.deny) { return .deny }
-        return decisions.contains(.allow) ? .allow : .useHost
     }
 }

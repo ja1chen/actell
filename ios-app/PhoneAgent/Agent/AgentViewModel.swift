@@ -51,7 +51,8 @@ struct AgentRunServices {
     private var providerSubscription: AnyCancellable?
     private var screenExecutionContext: ScreenUSBExecutionContext?
     private let toolAuthorizationPolicy: ToolAuthorizationPolicy
-    private let plugins: AgentPluginHost
+    let pluginStore: PluginStore
+    private var runPlugins: AgentPluginHost
     private var finishingRun = false
     private var protectedDataAvailable = true
     let liveActivities: AgentLiveActivityController
@@ -99,7 +100,7 @@ struct AgentRunServices {
             backgroundCoordinator: allowSystemProcessing ? executionBackground : nil, approvalRecords: approvalRecords,
             attachments: attachments, skills: skills, providers: providers, sharedCapture: capture,
             sharedActivities: liveActivities, checkpointConversationID: id, restoreLegacyState: false,
-            runServicesFactory: runServicesFactory, makeUSBClient: makeUSBClient, toolAuthorizationPolicy: toolAuthorizationPolicy, plugins: plugins)
+            runServicesFactory: runServicesFactory, makeUSBClient: makeUSBClient, toolAuthorizationPolicy: toolAuthorizationPolicy, pluginStore: pluginStore)
         worker.runtimeOwner = self; worker.primarySessionID = id; worker.selectedConversationID = id
         worker.hasActivatedScene = hasActivatedScene
         worker.foreground = foreground; worker.currentScene = currentScene; worker.protectedDataAvailable = protectedDataAvailable
@@ -167,7 +168,7 @@ struct AgentRunServices {
          writeProviderKey: @escaping (String, String) throws -> Void = { try SecretStore.save($0, account: $1) },
          containsProviderKey: @escaping (String) throws -> Bool = SecretStore.contains,
          makeUSBClient: @escaping @MainActor (USBDiagnosticsLog, @escaping @Sendable (USBConnectionStatus) -> Void) -> any USBConnectionSession = { USBCommandClient(diagnostics: $0, onProgress: $1) },
-         toolAuthorizationPolicy: ToolAuthorizationPolicy = .fullAccess, plugins: AgentPluginHost = AgentPluginHost()) {
+         toolAuthorizationPolicy: ToolAuthorizationPolicy = .fullAccess, plugins: AgentPluginHost = AgentPluginHost(), pluginStore: PluginStore? = nil) {
         self.providers = providers ?? ProviderStore(defaults: loadPersistentState ? .standard : nil)
         self.writeProviderKey = writeProviderKey; self.containsProviderKey = containsProviderKey
         self.capture = sharedCapture ?? ScreenCaptureController()
@@ -179,7 +180,9 @@ struct AgentRunServices {
         self.liveActivities = sharedActivities ?? AgentLiveActivityController(enabled: liveActivitiesEnabled ?? loadPersistentState)
         self.runServices = runServices
         self.toolAuthorizationPolicy = toolAuthorizationPolicy
-        self.plugins = plugins
+        let installed = pluginStore ?? PluginStore.builtIn(persistent: loadPersistentState, base: plugins)
+        self.pluginStore = installed
+        self.runPlugins = installed.host
         self.makeRemoteBridge = makeRemoteBridge
         self.executionBackground = backgroundCoordinator ?? .shared
         self.executionScheduler = RunExecutionScheduler(coordinator: self.executionBackground)
@@ -192,7 +195,10 @@ struct AgentRunServices {
         let sessionStore = sessions ?? ConversationStore(legacy: legacy)
         self.sessions = sessionStore
         if checkpointConversationID == nil {
-            sessionStore.onDelete = { id in Task { await plugins.endSession(id, reason: .deleted) } }
+            sessionStore.onDelete = { id in
+                let host = installed.host
+                Task { await host.endSession(id, reason: .deleted) }
+            }
         }
         self.lifecycle = lifecycle ?? RunLifecycleCoordinator(scheduler: executionScheduler,
             storage: loadPersistentState ? SessionRunCheckpointStore(sessions: sessionStore, conversationID: checkpointConversationID)
@@ -609,10 +615,12 @@ struct AgentRunServices {
         var runSettings = ProviderSettings()
         let selectedBridge: any DeviceBridge
         let selectedProvider: any ModelProvider
+        var pluginProvider: (@Sendable () throws -> any ModelProvider)?
         do {
             if let services = runServicesFactory?(conversationID) ?? runServices {
                 selectedBridge = supportsTools && deviceAvailable ? services.bridge : UnavailableBridge()
                 selectedProvider = services.provider
+                pluginProvider = { [provider = services.provider] in provider }
             }
             else if selectedMode == .demo { selectedBridge = DemoBridge(); selectedProvider = DemoProvider() }
             else {
@@ -623,16 +631,12 @@ struct AgentRunServices {
                 runSettings = profile.settings
                 runSettings.model = selectedModel(in: conversationID)
                 try profile.requireInference(model: runSettings.model)
-                let cloud: any CancellableModelProvider
-                if profile.providerKind == .chatGPTSubscription {
-                    guard let account = profile.chatGPTAccountReference else { throw ChatGPTAuthError.disconnected }
-                    cloud = try ChatGPTSubscriptionProvider(profile: profile, model: runSettings.model, account: account, sessionID: conversationID)
-                } else {
-                let key = try SecretStore.load(profile.keyAccount) ?? ""
-                cloud = try PrivateVisionProvider(settings: runSettings, apiKey: key, limits: limits,
-                    providerKind: profile.providerKind, parameters: profile.parameters(for: runSettings.model), metadata: profile.metadata(for: runSettings.model),
-                    inferenceAPI: profile.inferenceAPI, contextPolicy: profile.contextPolicy, accountReference: profile.keyAccount, sessionID: conversationID)
+                let settings = runSettings
+                let factory = { @Sendable [limits] in
+                    try Self.makeCloudProvider(profile: profile, settings: settings, limits: limits, sessionID: conversationID)
                 }
+                let cloud = try factory()
+                pluginProvider = factory
                 let usbInput = appOwner.usbClient.map { client in
                     LiveDeviceBridgeRouter.USBInput(transport: client, health: client.health,
                                                    supportsHID: appOwner.usbConnectionStatus == .ready(hid: true))
@@ -714,16 +718,19 @@ struct AgentRunServices {
             names.removeAll { ["screenshot", "tap", "drag"].contains($0) }
         }
         if !supportsTools { names = [] }
-        let skillSnapshot = supportsTools ? skills.enabledSnapshot : []
+        let plugins = pluginStore.host
+        runPlugins = plugins
+        let catalog = SkillCatalog(store: skills, pluginDirectories: supportsTools ? plugins.skillDirectories : [])
+        let skillSnapshot = supportsTools ? catalog.enabledSnapshot : []
         runSkillNames = Dictionary(uniqueKeysWithValues: skillSnapshot.map { ($0.id.uuidString, $0.name) })
         var tools: [any AgentTool] = names.map { DeviceTool(name: $0, coordinator: action, onResult: { [weak self] call, result in
             await self?.recordToolResult(call, result: result, generation: token)
         }) }
         if supportsTools {
             tools += ["load_skill"].map { name in
-                SkillTool(name: name, catalog: SkillCatalog(store: skills), canRead: { [weak self] in
+                SkillTool(name: name, catalog: catalog, canRead: { [weak self] in
                     guard let self else { return false }
-                    return await self.canReadSkill(identity: identity, generation: token)
+                    return await self.canExecuteTool(identity: identity, generation: token)
                 }, onResult: { [weak self] call, result in
                     await self?.recordToolResult(call, result: result, generation: token)
                 })
@@ -749,7 +756,7 @@ struct AgentRunServices {
                         workspaceRoot: directory,
                         canExecute: { [weak self] in
                             guard let self else { return false }
-                            return await self.canReadSkill(identity: identity, generation: token)
+                            return await self.canExecuteTool(identity: identity, generation: token)
                         },
                         onUsage: { [weak self] usage in
                             await self?.recordNestedModelUsage(usage, generation: token)
@@ -757,7 +764,7 @@ struct AgentRunServices {
                     )
                     return CommandHostRouter(device: device, model: model, canExecute: { [weak self] in
                         guard let self else { return false }
-                        return await self.canReadSkill(identity: identity, generation: token)
+                        return await self.canExecuteTool(identity: identity, generation: token)
                     })
                 }
                 tools += ExecutionTool.Kind.allCases.map { kind in
@@ -766,14 +773,14 @@ struct AgentRunServices {
                         workspace: workspace,
                         canExecute: { [weak self] in
                             guard let self else { return false }
-                            return await self.canReadSkill(identity: identity, generation: token)
+                            return await self.canExecuteTool(identity: identity, generation: token)
                         },
                         authorizeMutation: { [weak self] call, detail in
                             await self?.authorizeExecutionMutation(call, detail: detail, generation: token) ?? false
                         },
                         hostBridgeFactory: kind == .bash ? hostFactory : nil,
                         onResult: { [weak self] call, result in
-                            await self?.finishExecutionTool(call, result: result, generation: token)
+                            await self?.finishExecutionTool(call, result: result, mutation: kind != .read, generation: token)
                         }
                     )
                 }
@@ -793,7 +800,16 @@ struct AgentRunServices {
         let runner: AgentRuntime
         do {
             runner = AgentRuntime(store: try sessions.engineStore(for: conversationID), provider: selectedProvider,
-                                  configuration: config, tools: tools, plugins: plugins)
+                configuration: config, tools: tools, plugins: plugins,
+                generatePluginText: pluginProvider.map { factory in
+                    CommittedAgentTurn.textGenerator(model: config.model, makeProvider: factory) { [weak self] usage in
+                        await self?.recordPluginUsage(usage, run: identity)
+                    }
+                },
+                preparePluginTool: { [deviceAvailable] tool in
+                    guard supportsTools, deviceAvailable || tool.descriptor.effect != .deviceMutation else { return nil }
+                    return self.preparePluginTool(tool, identity: identity, generation: token, bridge: selectedBridge)
+                })
         } catch {
             let message = (error is StoreError || error is SessionCommandError)
                 ? String(localized: "Conversation history is unavailable. Check available storage and reopen the app. If this history is damaged, continue in a new conversation.")
@@ -900,6 +916,18 @@ struct AgentRunServices {
         if remoteRuntime == nil { endRemoteContinuity() }
         cancelRun(message: message, phase: interrupted ? .interrupted : .stopped)
     }
+    private nonisolated static func makeCloudProvider(profile: ProviderProfile, settings: ProviderSettings, limits: AgentLimits,
+                                                      sessionID: UUID) throws -> any CancellableModelProvider {
+        if profile.providerKind == .chatGPTSubscription {
+            guard let account = profile.chatGPTAccountReference else { throw ChatGPTAuthError.disconnected }
+            return try ChatGPTSubscriptionProvider(profile: profile, model: settings.model, account: account, sessionID: sessionID)
+        }
+        let key = try SecretStore.load(profile.keyAccount) ?? ""
+        return try PrivateVisionProvider(settings: settings, apiKey: key, limits: limits, providerKind: profile.providerKind,
+            parameters: profile.parameters(for: settings.model), metadata: profile.metadata(for: settings.model),
+            inferenceAPI: profile.inferenceAPI, contextPolicy: profile.contextPolicy, accountReference: profile.keyAccount, sessionID: sessionID)
+    }
+
     static func contextBudget(profile: ProviderProfile?, metadata: DiscoveredModel?) -> ContextBudget {
         // Older OpenRouter/Ollama catalogs used inputTokenLimit for a total window.
         let reportsTotalWindow = profile?.providerKind == .openRouter || profile?.providerKind == .ollama
@@ -1026,7 +1054,7 @@ struct AgentRunServices {
             let input = PermissionHookInput(toolName: request.tool, callID: request.callID ?? request.id.uuidString,
                                             toolInput: request.toolInput, detail: request.detail)
             let context = AgentHookContext(sessionID: identity.conversationID, turnID: identity.runID)
-            switch await plugins.permissionDecision(context, for: input) {
+            switch await runPlugins.permissionDecision(context, for: input) {
             case .useHost: break
             case .allow: decision = .allow
             case .deny: decision = .deny
@@ -1077,16 +1105,54 @@ struct AgentRunServices {
         }
         return approved && generation == token && running && sessions.accepts(identity) && protectedDataAvailable
     }
-    private func authorizeExecutionMutation(_ call: ToolInvocation, detail: String, generation token: UUID) async -> Bool {
+    private func recordPluginUsage(_ usage: ModelUsage, run: RunIdentity) {
+        guard sessions.conversation(run.conversationID) != nil else { return }
+        do {
+            try sessions.usageStore(for: run.conversationID).recordToolModelUsage(usage, turnID: run.runID)
+            sessions.usageChanged(in: run.conversationID)
+        } catch { storageWarning = String(localized: "Could not save model usage.") }
+    }
+
+    private nonisolated func preparePluginTool(_ tool: any AgentTool, identity: RunIdentity, generation: UUID,
+                                   bridge: any DeviceBridge) -> any AgentTool {
+        ClosureTool(descriptor: tool.descriptor) { [weak self] call, context in
+            guard let self else { throw CancellationError() }
+            let effect = tool.descriptor.effect
+            let backgroundCapable = effect == .deviceMutation ? await bridge.supportsBackgroundExecution(tool: call.name) : true
+            guard await self.canExecuteTool(identity: identity, generation: generation, backgroundCapable: backgroundCapable) else {
+                throw CancellationError()
+            }
+            try await context.checkCancellation()
+            if effect != .readOnly {
+                let approved = await self.authorizeExecutionMutation(call, detail: call.rawArguments, title: call.name,
+                                                                    backgroundCapable: backgroundCapable, generation: generation)
+                guard approved else { return .init(kind: .denied, content: String(localized: "The plugin tool was not authorized.")) }
+            }
+            let result: ToolOutcome
+            do {
+                try await context.checkCancellation()
+                result = try await tool.execute(call, context: context)
+            } catch {
+                let failure = ToolOutcome(kind: effect == .readOnly ? .infrastructureFailure : .outcomeUnknown, content: error.localizedDescription)
+                await self.finishExecutionTool(call, result: failure, mutation: effect != .readOnly, generation: generation)
+                if error is CancellationError { throw error }
+                return failure
+            }
+            await self.finishExecutionTool(call, result: result, mutation: effect != .readOnly, generation: generation)
+            return result
+        }
+    }
+
+    private func authorizeExecutionMutation(_ call: ToolInvocation, detail: String, title: String? = nil, backgroundCapable: Bool = true, generation token: UUID) async -> Bool {
         guard let identity = runIdentity, generation == token, running,
               let parameters = call.arguments.foundation as? [String: Any] else { return false }
         do {
             let digest = try ApprovalRecordStore.digest(tool: call.name, parameters: parameters)
             try lifecycle.prepare(.init(callID: call.callID, name: call.name,
-                parameterSummary: call.name, argumentDigest: digest), generation: token, backgroundCapable: true)
+                parameterSummary: call.name, argumentDigest: digest), generation: token, backgroundCapable: backgroundCapable)
             let request = Approval(tool: call.name,
-                detail: (call.name == "bash" ? String(localized: "Run a command")
-                         : String(localized: "Modify a file")) + "\n" + detail,
+                detail: (title ?? (call.name == "bash" ? String(localized: "Run a command")
+                         : String(localized: "Modify a file"))) + "\n" + detail,
                 imageID: "workspace:" + identity.conversationID.uuidString,
                 callID: call.callID, parametersDigest: digest, toolInput: call.arguments)
             guard await authorizeTool(request, generation: token) else { return false }
@@ -1095,7 +1161,7 @@ struct AgentRunServices {
                 try lifecycle.resumeApproved(callID: call.callID, digest: digest, generation: token)
             }
             try approvalRecords.claimExecution(callID: call.callID, run: identity)
-            try lifecycle.dispatch(callID: call.callID, generation: token, backgroundCapable: true)
+            try lifecycle.dispatch(callID: call.callID, generation: token, backgroundCapable: backgroundCapable)
             sessions.updateTool(callID: call.callID, name: call.name, state: .executing, identity: identity)
             return true
         } catch {
@@ -1103,9 +1169,9 @@ struct AgentRunServices {
             return false
         }
     }
-    private func finishExecutionTool(_ call: ToolInvocation, result: ToolOutcome, generation token: UUID) {
+    private func finishExecutionTool(_ call: ToolInvocation, result: ToolOutcome, mutation: Bool, generation token: UUID) {
         guard generation == token, running else { return }
-        if ["bash", "edit", "write"].contains(call.name) {
+        if mutation {
             if result.kind == .returned {
                 do { try lifecycle.acknowledge(callID: call.callID, generation: token) }
                 catch { /* AgentKit still records the completed host result; never replay it. */ }
@@ -1113,10 +1179,10 @@ struct AgentRunServices {
         }
         recordToolResult(call, result: result, generation: token)
     }
-    private func canReadSkill(identity: RunIdentity, generation token: UUID) async -> Bool {
+    private func canExecuteTool(identity: RunIdentity, generation token: UUID, backgroundCapable: Bool = true) async -> Bool {
         guard running, generation == token, sessions.accepts(identity) else { return false }
         do {
-            try await lifecycle.awaitExecution(generation: token, backgroundCapable: true)
+            try await lifecycle.awaitExecution(generation: token, backgroundCapable: backgroundCapable)
             return running && generation == token && sessions.accepts(identity)
         } catch { return false }
     }

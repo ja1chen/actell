@@ -290,11 +290,9 @@ import AgentKit
                 liveActivitiesEnabled: arguments.contains("--ui-test-live-activity"), toolAuthorizationPolicy: .userConfirmation)
         }
         #endif
-        return AgentViewModel(plugins: AgentPluginHost(plugins: builtInPlugins))
+        return AgentViewModel()
     }
 
-    /// Install compiled-in feature modules here. Each plugin owns its hook registrations and state.
-    private static let builtInPlugins: [any AgentPlugin] = []
 }
 
 #if DEBUG

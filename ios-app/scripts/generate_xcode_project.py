@@ -187,9 +187,9 @@ def generate():
             sync_fields["name"] = "RemoteUITests"
         if name == "PhoneAgent":
             exc = add("PhoneAgentSyncExceptions", "PBXFileSystemSynchronizedBuildFileExceptionSet",
-                      membershipExceptions=["BuiltinPlugins", "Info.plist", "Skills"], target=uid(name + "Target"))
+                      membershipExceptions=["Info.plist", "Skills"], target=uid(name + "Target"))
             sync_fields["exceptions"] = [exc]
-            sync_fields["explicitFolders"] = ["BuiltinPlugins", "Skills"]
+            sync_fields["explicitFolders"] = ["Skills"]
             licenses_ref = add("Licenses", "PBXFileReference", lastKnownFileType="folder", path="Licenses", sourceTree="SOURCE_ROOT")
             groups.append(licenses_ref)
             resources.append(add("LicensesBuild", "PBXBuildFile", fileRef=licenses_ref))

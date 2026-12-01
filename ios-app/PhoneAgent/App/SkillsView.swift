@@ -22,6 +22,15 @@ struct SkillsView: View {
                     }
                 }
             }
+            if !model.pluginStore.host.skillDirectories.isEmpty {
+                let catalog = SkillCatalog(store: store, pluginDirectories: model.pluginStore.host.skillDirectories)
+                let pluginSkills = catalog.pluginSkills(alongside: store.builtinPackages + store.packages.filter(\.enabled))
+                if !pluginSkills.isEmpty {
+                    Section(String(localized: "Plugin skills")) {
+                        ForEach(pluginSkills) { skill in skillLink(skill) }
+                    }
+                }
+            }
             if store.packages.isEmpty {
                 ContentUnavailableView(String(localized: "No user skills yet"), systemImage: "books.vertical")
             } else {

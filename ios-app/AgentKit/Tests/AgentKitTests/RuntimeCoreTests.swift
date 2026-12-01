@@ -81,6 +81,7 @@ private actor RuntimeToolLog {
     func values() -> [String] { calls }
 }
 private struct RuntimeHookPlugin: AgentPlugin {
+    var tools: [any AgentTool] = []
     let configure: @Sendable (inout AgentHooks) -> Void
     func registerHooks(in hooks: inout AgentHooks) { configure(&hooks) }
 }
@@ -661,7 +662,7 @@ private actor RuntimeMemoryStore: SessionStore {
                     .init(id: "invalid", name: "missing", arguments: "{}")]),
             .text("draft"), .text("finished"), .text("next"), .text("resumed")
         ], chain: true)
-        let plugin = RuntimeHookPlugin { hooks in
+        let plugin = RuntimeHookPlugin(tools: [tool(executed)]) { hooks in
             hooks.sessionStart.register { scope, source in
                 XCTAssertEqual(scope.sessionID, session)
                 await events.record("start " + source.rawValue)
@@ -669,7 +670,9 @@ private actor RuntimeMemoryStore: SessionStore {
                 return "session preference"
             }
             hooks.sessionEnd.register { _, reason in await events.record(reason.rawValue) }
-            hooks.userPromptSubmit.register { _, prompt in
+            hooks.userPromptSubmit.register { context, prompt in
+                XCTAssertTrue(context.availableTools.contains("effect"))
+                await context.addTurnInstructions("Current guidance for " + prompt)
                 await events.record("submit " + prompt)
                 return "recall"
             }
@@ -687,14 +690,17 @@ private actor RuntimeMemoryStore: SessionStore {
                 XCTAssertEqual(attempt.stopHookActive, attempt.lastAssistantMessage == "finished")
                 return attempt.lastAssistantMessage == "draft" ? "complete the answer" : nil
             }
+            hooks.stop.afterCommit { _, turn in
+                await events.record("committed " + turn.userPrompt + " " + turn.assistantMessage)
+            }
         }
         let second = RuntimeHookPlugin { hooks in
             hooks.userPromptSubmit.register { _, _ in "second plugin" }
         }
-        let host = AgentPluginHost(plugins: [plugin, second])
+        let host = AgentPluginHost(combining: [.init(plugins: [plugin]), .init(plugins: [second])])
         func runner() -> AgentRuntime {
             AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture", storage: .responseChain),
-                         tools: [tool(executed)], plugins: host)
+                         plugins: host)
         }
         let first = runner()
         let cancelled = try await first.startTurn(in: session, input: .init(text: "cancel during startup"))
@@ -722,9 +728,13 @@ private actor RuntimeMemoryStore: SessionStore {
         _ = try await run(first, session: session, text: "reopen")
         let observed = await events.values(), effects = await executed.values()
         XCTAssertEqual(observed, ["start startup", "submit question", "pre veto", "pre run", "post run", "pre invalid",
-                                  "stop draft", "stop finished", "submit follow up", "stop next", "closed",
-                                  "start resume", "submit reopen", "stop resumed"])
+                                  "stop draft", "stop finished", "committed question finished", "submit follow up", "stop next",
+                                  "committed follow up next", "closed", "start resume", "submit reopen", "stop resumed", "committed reopen resumed"])
         XCTAssertEqual(effects, ["run"])
+        let requests = await provider.allRequests()
+        XCTAssertEqual(requests.first?.tools.map(\.name), ["effect"])
+        XCTAssertEqual(requests.first?.instructions, "Current guidance for question")
+        XCTAssertEqual(requests.last?.instructions, "Current guidance for reopen")
         let inputs = await provider.inputs()
         XCTAssertEqual(inputs[0].compactMap(Self.lastTextPart), ["session preference", "recall", "second plugin", "question + attachment"])
         XCTAssertEqual(inputs[1].last.flatMap(Self.lastTextPart), "tool note")

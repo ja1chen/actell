@@ -91,7 +91,6 @@
 		1736229BC93EBE27574367D8 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				BuiltinPlugins,
 				Info.plist,
 				Skills,
 			);
@@ -130,7 +129,6 @@
 				1736229BC93EBE27574367D8 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
 			);
 			explicitFolders = (
-				BuiltinPlugins,
 				Skills,
 			);
 			path = PhoneAgent;
