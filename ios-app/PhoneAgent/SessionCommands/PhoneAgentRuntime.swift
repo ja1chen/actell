@@ -1,4 +1,5 @@
 import Foundation
+import AgentKit
 
 /// There is one app process, one conversation store, and independently lifecycle-managed conversation runners.
 @MainActor final class PhoneAgentRuntime {
@@ -289,8 +290,11 @@ import Foundation
                 liveActivitiesEnabled: arguments.contains("--ui-test-live-activity"), toolAuthorizationPolicy: .userConfirmation)
         }
         #endif
-        return AgentViewModel()
+        return AgentViewModel(plugins: AgentPluginHost(plugins: builtInPlugins))
     }
+
+    /// Install compiled-in feature modules here. Each plugin owns its hook registrations and state.
+    private static let builtInPlugins: [any AgentPlugin] = []
 }
 
 #if DEBUG

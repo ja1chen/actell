@@ -22,6 +22,7 @@ import ProviderCore
     private var presentationActive = true
     @Published private(set) var activeRuns: [UUID: RunIdentity] = [:]
     var activeRun: RunIdentity? { activeRuns.values.first }
+    var onDelete: ((UUID) -> Void)?
     @Published private(set) var warning: String?
     @Published private(set) var migrationRequired = false
     @Published private(set) var isMigrating = false
@@ -381,6 +382,7 @@ import ProviderCore
             if canWrite { try journal?.delete(id) }
             usageRevisions.removeValue(forKey: id)
             records.removeAll { $0.id == id }; draftIDs.remove(id); dirtyIDs.remove(id); unloadedIDs.remove(id); pendingRecoveries.removeValue(forKey: id)
+            onDelete?(id)
         } catch {
             if journal?.unreadableIDs.isEmpty == false {
                 historyFullyReadable = false

@@ -287,7 +287,8 @@ actor ActionCoordinator {
             pendingCallID = callID
             authorizationStage = "grant"
             guard await approve(Approval(tool: name, detail: detail, imageID: reference, callID: callID,
-                                         parametersDigest: try ApprovalRecordStore.digest(tool: name, parameters: authorizationParameters(p, display: display, mapped: [nx, ny, tx, ty])))) else { throw ToolAuthorizationDenied() }
+                                         parametersDigest: try ApprovalRecordStore.digest(tool: name, parameters: authorizationParameters(p, display: display, mapped: [nx, ny, tx, ty])),
+                                         toolInput: (try? ProviderCore.JSONValue(any: p)) ?? .null)) else { throw ToolAuthorizationDenied() }
             try checkActive()
             if usesImage { _ = try currentImage(reference) }
             if let logical { try checkAccessibilityReference(logical) }

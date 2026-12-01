@@ -7,9 +7,12 @@ public actor AgentRuntime {
     private let provider: any ModelProvider
     private let configuration: AgentConfiguration
     private let tools: [any AgentTool]
+    private let plugins: AgentPluginHost
     private var sessions: [UUID: SessionEngine] = [:]
-    public init(store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, tools: [any AgentTool] = []) {
+    public init(store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration,
+                tools: [any AgentTool] = [], plugins: AgentPluginHost = AgentPluginHost()) {
         self.store = store; self.provider = provider; self.configuration = configuration; self.tools = tools
+        self.plugins = plugins
     }
     public func createSession(id: UUID = UUID()) async throws -> UUID {
         let engine = engine(id)
@@ -18,7 +21,11 @@ public actor AgentRuntime {
     }
     public func loadSession(_ id: UUID) async throws -> SessionHandle { try await engine(id).load() }
     public func startTurn(in session: UUID, input: TurnInput, turnID: UUID = UUID()) async throws -> TurnHandle {
-        try await engine(session).start(input: input, turnID: turnID)
+        try await engine(session).start(input: input, turnID: turnID, subagent: nil)
+    }
+    /// Runs a delegated turn in its own session using the runtime's ordinary storage, tools and cancellation.
+    public func startSubagentTurn(in session: UUID, origin: SubagentOrigin, input: TurnInput, turnID: UUID = UUID()) async throws -> TurnHandle {
+        try await engine(session).start(input: input, turnID: turnID, subagent: origin)
     }
     public func cancelTurn(_ turn: UUID, reason: StopReason = .user) async {
         for engine in sessions.values { await engine.cancel(turn: turn, reason: reason) }
@@ -28,7 +35,7 @@ public actor AgentRuntime {
     }
     private func engine(_ id: UUID) -> SessionEngine {
         if let value = sessions[id] { return value }
-        let value = SessionEngine(id: id, store: store, provider: provider, configuration: configuration, tools: tools)
+        let value = SessionEngine(id: id, store: store, provider: provider, configuration: configuration, tools: tools, plugins: plugins)
         sessions[id] = value
         return value
     }
@@ -40,6 +47,7 @@ private actor SessionEngine {
     let provider: any ModelProvider
     let configuration: AgentConfiguration
     let tools: [any AgentTool]
+    let plugins: AgentPluginHost
     var restored = RestoredContext()
     var active: UUID?
     var generation = UUID()
@@ -48,8 +56,9 @@ private actor SessionEngine {
     var continuation: AsyncStream<AgentRuntimeEvent>.Continuation?
     var stopReason: StopReason?
     var lastFailedCompactionRevision: Int?
-    init(id: UUID, store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, tools: [any AgentTool]) {
+    init(id: UUID, store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, tools: [any AgentTool], plugins: AgentPluginHost) {
         self.id = id; self.store = store; self.provider = provider; self.configuration = configuration; self.tools = tools
+        self.plugins = plugins
     }
     var scope: ProviderReplayScope {
         configuration.scope ?? .init(provider: provider.identity.implementation, endpoint: provider.identity.endpoint.absoluteString,
@@ -57,8 +66,16 @@ private actor SessionEngine {
     }
     func create() async throws {
         guard active == nil else { throw AgentRuntimeError.busy }
+        active = UUID()
+        defer { active = nil }
         restored = try await store.loadContext(id)
-        if restored.sequence == 0 { try await commit(.init(sessionID: id, kind: .sessionCreated)) }
+        if restored.sequence == 0 {
+            let feedback = await plugins.openingContext(for: id, source: .startup)
+            try Task.checkCancellation()
+            try await commit(.init(sessionID: id, kind: .sessionCreated,
+                                   contextItems: HookContextMessage.items(feedback, event: plugins.hooks.sessionStart.name)))
+            await plugins.didOpen(id)
+        }
     }
     func load() async throws -> SessionHandle {
         guard active == nil else { return .init(id: id, revision: restored.revision, context: restored.items) }
@@ -69,14 +86,14 @@ private actor SessionEngine {
         try await closePendingCalls()
         return .init(id: id, revision: restored.revision, context: restored.items)
     }
-    func start(input: TurnInput, turnID: UUID) async throws -> TurnHandle {
+    func start(input: TurnInput, turnID: UUID, subagent: SubagentOrigin?) async throws -> TurnHandle {
         guard active == nil else { throw AgentRuntimeError.busy }
         active = turnID; generation = UUID(); stopReason = nil
         let currentGeneration = generation, currentFence = ExecutionFence()
         fence = currentFence
         let (stream, sink) = AsyncStream<AgentRuntimeEvent>.makeStream(bufferingPolicy: .bufferingNewest(128))
         continuation = sink
-        let currentTask = Task { await self.run(input: input, turnID: turnID, generation: currentGeneration, fence: currentFence) }
+        let currentTask = Task { await self.run(input: input, turnID: turnID, subagent: subagent, generation: currentGeneration, fence: currentFence) }
         task = currentTask
         return .init(id: turnID, events: stream, task: currentTask)
     }
@@ -96,12 +113,14 @@ private actor SessionEngine {
         try await recoverMissingCompaction()
         try await closePendingCalls()
         try await ensureCompatibleScope()
-        return try await performCompaction(strategy: strategy, generation: token)
+        try await openPluginSession(generation: token)
+        return try await performCompaction(strategy: strategy, generation: token, context: .init(sessionID: id))
     }
 
-    func run(input: TurnInput, turnID: UUID, generation token: UUID, fence currentFence: ExecutionFence) async -> TurnResult {
+    func run(input: TurnInput, turnID: UUID, subagent: SubagentOrigin?, generation token: UUID, fence currentFence: ExecutionFence) async -> TurnResult {
         var finalText = ""
         var assistantID = UUID(), previewText = "", previewReasoning = ""
+        let context = AgentHookContext(sessionID: id, turnID: turnID, subagent: subagent)
         do {
             var names = Set<String>()
             for tool in tools { guard names.insert(tool.descriptor.name).inserted else { throw AgentRuntimeError.duplicateToolName(tool.descriptor.name) } }
@@ -112,11 +131,18 @@ private actor SessionEngine {
             try await ensureCompatibleScope()
             try check(token)
             let images = try input.images.map(materialize)
+            if subagent == nil { try await openPluginSession(generation: token) }
+            try check(token)
+            let inputHook = subagent == nil ? plugins.hooks.userPromptSubmit : plugins.hooks.subagentStart
+            let feedback = await inputHook.feedback(context, input.submittedPrompt)
+            try check(token)
             let userItem = ModelInputItem.message(role: .user, content: [.text(input.text)] + images.map(ModelInputContent.image))
-            try await commit(.init(sessionID: id, turnID: turnID, kind: .turnStarted, contextItems: [userItem],
+            try await commit(.init(sessionID: id, turnID: turnID, kind: .turnStarted,
+                                   contextItems: HookContextMessage.items(feedback, event: inputHook.name) + [userItem],
                                    displayItems: [.init(id: input.itemID, turnID: turnID, role: "user", text: input.text)]))
             emit(.turnStarted(turnID))
             var inferences = 0, performedRejectionRecovery = false, hasCommittedToolResult = false
+            var stopHookActive = false
             while true {
                 try check(token)
                 if let limit = configuration.maximumInferences, inferences >= limit { throw AgentRuntimeError.invalidTerminal("host inference budget exhausted") }
@@ -124,7 +150,7 @@ private actor SessionEngine {
                 let estimate = estimate()
                 if estimate.tokens + configuration.budget.outputReserve + configuration.budget.toolResultReserve >= configuration.budget.softThreshold,
                    lastFailedCompactionRevision != restored.revision {
-                    do { _ = try await performCompaction(strategy: .automatic, generation: token) }
+                    do { _ = try await performCompaction(strategy: .automatic, generation: token, context: context) }
                     catch is CancellationError { throw CancellationError() }
                     catch { try check(token); lastFailedCompactionRevision = restored.revision }
                 }
@@ -177,7 +203,7 @@ private actor SessionEngine {
                         guard case .previousResponse = request.context else { throw ModelError.rejectedBeforeAcceptance(reason: reason) }
                         try await commit(.init(sessionID: id, turnID: turnID, kind: .recovery, contextHead: .init(epoch: UUID(), scope: scope, responseID: nil, coveredItemCount: 0)))
                     case .contextCapacity:
-                        let outcome = try await performCompaction(strategy: .automatic, generation: token)
+                        let outcome = try await performCompaction(strategy: .automatic, generation: token, context: context)
                         guard outcome.method != .unchanged else { throw AgentRuntimeError.contextCapacity }
                     }
                     continue
@@ -215,43 +241,20 @@ private actor SessionEngine {
                 emit(.responseCommitted(response))
                 for call in response.toolCalls { emit(.toolPrepared(.init(sessionID: id, turnID: turnID, call: call))) }
                 finalText = response.text
-                if response.toolCalls.isEmpty { break }
-                var stopBatch = false, requestedFinish = false, finishText = ""
-                for call in response.toolCalls {
-                    try check(token)
-                    let invocation = ToolInvocation(sessionID: id, turnID: turnID, call: call)
-                    if stopBatch {
-                        try await record(invocation, outcome: .init(kind: .cancelledBeforeDispatch, content: "The preceding tool ended this batch."))
-                        continue
-                    }
-                    // Claim is durable before the host gets authorization or any chance to send an effect.
-                    try await commit(.init(sessionID: id, turnID: turnID, kind: .toolClaimed, toolClaims: [call.id]))
-                    try check(token)
-                    emit(.toolStarted(invocation))
-                    let outcome: ToolOutcome
-                    var hostCancelled = false
-                    if let tool = tools.first(where: { $0.descriptor.name == call.name }) {
-                        do {
-                            let context = ToolExecutionContext(sessionID: id, turnID: turnID, generation: token, fence: currentFence)
-                            try await context.checkCancellation()
-                            outcome = try await tool.execute(invocation, context: context)
-                        } catch is CancellationError {
-                            hostCancelled = true
-                            await currentFence.invalidate()
-                            outcome = .init(kind: .outcomeUnknown, content: "Execution was interrupted after the runtime claim; delivery must be established by the host checkpoint.")
-                        }
-                        catch { outcome = .init(kind: .infrastructureFailure, content: error.localizedDescription) }
-                    } else { outcome = .init(kind: .validationFailed, content: "No registered tool named \(call.name).") }
-                    // A completed host operation is still a fact after cancellation. Persist it, but never dispatch another effect.
-                    try await record(invocation, outcome: outcome)
+                if !response.toolCalls.isEmpty {
+                    let finishText = try await executeTools(response.toolCalls, turnID: turnID, context: context, generation: token, fence: currentFence)
                     hasCommittedToolResult = true
-                    if hostCancelled { throw CancellationError() }
-                    try check(token)
-                    stopBatch = outcome.stopsBatch || outcome.finishTurn
-                    if outcome.finishTurn { requestedFinish = true; finishText = outcome.content }
+                    guard let finishText else { continue }
+                    finalText = finishText
                 }
-                if requestedFinish { finalText = finishText; break }
-                if stopBatch { throw CancellationError() }
+                try check(token)
+                let stopHook = subagent == nil ? plugins.hooks.stop : plugins.hooks.subagentStop
+                let attempt = StopHookInput(lastAssistantMessage: finalText, stopHookActive: stopHookActive, finishedByTool: !response.toolCalls.isEmpty)
+                let guidance = await stopHook.feedback(context, attempt)
+                try check(token)
+                if attempt.finishedByTool || guidance.isEmpty { break }
+                try await appendHookContext(guidance, event: stopHook.name, turnID: turnID)
+                stopHookActive = true
             }
             try check(token)
             try await commit(.init(sessionID: id, turnID: turnID, kind: .turnEnded))
@@ -271,6 +274,71 @@ private actor SessionEngine {
             try? await commit(.init(sessionID: id, turnID: turnID, kind: .turnInterrupted, displayItems: interrupted))
             return finish(.init(turnID: turnID, status: cancelled ? .interrupted : .failed, text: finalText, error: error.localizedDescription, failure: classify(error, cancelled: cancelled)))
         }
+    }
+
+    private func executeTools(_ calls: [ModelToolCall], turnID: UUID, context: AgentHookContext,
+                              generation token: UUID, fence: ExecutionFence) async throws -> String? {
+        var stopBatch = false, finishText: String?
+        var feedback: [String] = []
+        for call in calls {
+            try check(token)
+            let invocation = ToolInvocation(sessionID: id, turnID: turnID, call: call)
+            if stopBatch {
+                try await record(invocation, outcome: .init(kind: .cancelledBeforeDispatch, content: "The preceding tool ended this batch."))
+                continue
+            }
+            let decisions = await plugins.hooks.preToolUse.dispatch(context, invocation)
+            try check(token)
+            let reasons = decisions.compactMap { if case .deny(let reason) = $0 { return reason }; return nil }
+            if !reasons.isEmpty {
+                try await record(invocation, outcome: .init(kind: .denied, content: reasons.joined(separator: "\n")))
+                continue
+            }
+            // Claim is durable before the host gets authorization or any chance to send an effect.
+            try await commit(.init(sessionID: id, turnID: turnID, kind: .toolClaimed, toolClaims: [call.id]))
+            try check(token)
+            emit(.toolStarted(invocation))
+            let outcome: ToolOutcome
+            var hostCancelled = false
+            if let tool = tools.first(where: { $0.descriptor.name == call.name }) {
+                do {
+                    let execution = ToolExecutionContext(sessionID: id, turnID: turnID, generation: token, fence: fence)
+                    try await execution.checkCancellation()
+                    outcome = try await tool.execute(invocation, context: execution)
+                } catch is CancellationError {
+                    hostCancelled = true
+                    await fence.invalidate()
+                    outcome = .init(kind: .outcomeUnknown, content: "Execution was interrupted after the runtime claim; delivery must be established by the host checkpoint.")
+                } catch { outcome = .init(kind: .infrastructureFailure, content: error.localizedDescription) }
+            } else { outcome = .init(kind: .validationFailed, content: "No registered tool named \(call.name).") }
+            // Known results stay authoritative even if cancellation arrived during the effect.
+            try await record(invocation, outcome: outcome)
+            if hostCancelled { throw CancellationError() }
+            if outcome.kind == .returned {
+                feedback += await plugins.hooks.postToolUse.feedback(context, (invocation, outcome))
+            }
+            stopBatch = outcome.stopsBatch || outcome.finishTurn
+            if outcome.finishTurn { finishText = outcome.content }
+        }
+        try check(token)
+        // Chat providers require every call in the batch to have its result before another message.
+        try await appendHookContext(feedback, event: plugins.hooks.postToolUse.name, turnID: turnID)
+        if stopBatch && finishText == nil { throw CancellationError() }
+        return finishText
+    }
+
+    private func openPluginSession(generation token: UUID) async throws {
+        let source: SessionStartSource = restored.items.isEmpty ? .startup : .resume
+        let feedback = await plugins.openingContext(for: id, source: source)
+        try check(token)
+        try await appendHookContext(feedback, event: plugins.hooks.sessionStart.name, turnID: nil)
+        await plugins.didOpen(id)
+    }
+
+    private func appendHookContext(_ values: [String], event: String, turnID: UUID?) async throws {
+        guard !values.isEmpty else { return }
+        try await commit(.init(sessionID: id, turnID: turnID, kind: .sessionUpdated,
+                               contextItems: HookContextMessage.items(values, event: event)))
     }
 
     func recoverMissingCompaction() async throws {
@@ -300,18 +368,21 @@ private actor SessionEngine {
         let margin = max(coarse.safetyMargin, calibrated / 10)
         return .init(tokens: calibrated + margin, method: .usageCalibrated, revision: restored.revision, safetyMargin: margin)
     }
-    func performCompaction(strategy: CompactionStrategy, generation token: UUID) async throws -> CompactionOutcome {
+    func performCompaction(strategy: CompactionStrategy, generation token: UUID, context: AgentHookContext) async throws -> CompactionOutcome {
         try check(token)
         let sourceRevision = restored.revision, before = estimate().tokens
         let compactionID = UUID()
         guard restored.pendingCalls.isEmpty else { throw AgentRuntimeError.invalidSummary("pending tool calls") }
+        let trigger: CompactionTrigger = context.turnID == nil ? .manual : .auto
+        let guidance = await plugins.hooks.preCompact.feedback(context, trigger)
+        try check(token)
         emit(.compactionStarted)
         try await commit(.init(sessionID: id, turnID: active, kind: .compactionStarted,
                                metadata: .object(["sourceRevision": .number(Double(sourceRevision)), "strategy": .string(strategy.rawValue), "compactionID": .string(compactionID.uuidString), "coveredThroughSequence": .number(Double(restored.sequence))])))
         let needsPublicRebuild = restored.items.contains { if case .replay(.compaction) = $0 { return true }; return false }
         let facts = needsPublicRebuild ? try await store.readContextFacts(id) : []
         let candidate = try await ContextCompressor.candidate(items: restored.items, transactions: facts, scope: scope,
-                                                              provider: provider, configuration: configuration, strategy: strategy)
+                                                              provider: provider, configuration: configuration, strategy: strategy, guidance: guidance)
         try check(token)
         guard restored.revision == sourceRevision else { throw AgentRuntimeError.invalidSummary("source revision changed") }
         guard let candidate else {
@@ -324,6 +395,7 @@ private actor SessionEngine {
                                snapshot: .init(scope: scope, items: candidate.items, preservedNativeItemCount: candidate.method == .native ? candidate.items.count : 0),
                                metadata: .object(["sourceRevision": .number(Double(sourceRevision)), "method": .string(candidate.method.rawValue), "compactionID": .string(compactionID.uuidString)])))
         let outcome = CompactionOutcome(method: candidate.method, sourceRevision: sourceRevision, targetRevision: restored.revision, beforeTokens: before, afterTokens: after)
+        _ = await plugins.hooks.postCompact.dispatch(context, .init(trigger: trigger, outcome: outcome, summary: candidate.summary))
         emit(.compactionCompleted(outcome)); return outcome
     }
     func closePendingCalls() async throws {

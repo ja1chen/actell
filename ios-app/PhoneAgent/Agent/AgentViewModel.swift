@@ -51,6 +51,7 @@ struct AgentRunServices {
     private var providerSubscription: AnyCancellable?
     private var screenExecutionContext: ScreenUSBExecutionContext?
     private let toolAuthorizationPolicy: ToolAuthorizationPolicy
+    private let plugins: AgentPluginHost
     private var finishingRun = false
     private var protectedDataAvailable = true
     let liveActivities: AgentLiveActivityController
@@ -98,7 +99,7 @@ struct AgentRunServices {
             backgroundCoordinator: allowSystemProcessing ? executionBackground : nil, approvalRecords: approvalRecords,
             attachments: attachments, skills: skills, providers: providers, sharedCapture: capture,
             sharedActivities: liveActivities, checkpointConversationID: id, restoreLegacyState: false,
-            runServicesFactory: runServicesFactory, makeUSBClient: makeUSBClient, toolAuthorizationPolicy: toolAuthorizationPolicy)
+            runServicesFactory: runServicesFactory, makeUSBClient: makeUSBClient, toolAuthorizationPolicy: toolAuthorizationPolicy, plugins: plugins)
         worker.runtimeOwner = self; worker.primarySessionID = id; worker.selectedConversationID = id
         worker.hasActivatedScene = hasActivatedScene
         worker.foreground = foreground; worker.currentScene = currentScene; worker.protectedDataAvailable = protectedDataAvailable
@@ -166,7 +167,7 @@ struct AgentRunServices {
          writeProviderKey: @escaping (String, String) throws -> Void = { try SecretStore.save($0, account: $1) },
          containsProviderKey: @escaping (String) throws -> Bool = SecretStore.contains,
          makeUSBClient: @escaping @MainActor (USBDiagnosticsLog, @escaping @Sendable (USBConnectionStatus) -> Void) -> any USBConnectionSession = { USBCommandClient(diagnostics: $0, onProgress: $1) },
-         toolAuthorizationPolicy: ToolAuthorizationPolicy = .fullAccess) {
+         toolAuthorizationPolicy: ToolAuthorizationPolicy = .fullAccess, plugins: AgentPluginHost = AgentPluginHost()) {
         self.providers = providers ?? ProviderStore(defaults: loadPersistentState ? .standard : nil)
         self.writeProviderKey = writeProviderKey; self.containsProviderKey = containsProviderKey
         self.capture = sharedCapture ?? ScreenCaptureController()
@@ -178,6 +179,7 @@ struct AgentRunServices {
         self.liveActivities = sharedActivities ?? AgentLiveActivityController(enabled: liveActivitiesEnabled ?? loadPersistentState)
         self.runServices = runServices
         self.toolAuthorizationPolicy = toolAuthorizationPolicy
+        self.plugins = plugins
         self.makeRemoteBridge = makeRemoteBridge
         self.executionBackground = backgroundCoordinator ?? .shared
         self.executionScheduler = RunExecutionScheduler(coordinator: self.executionBackground)
@@ -189,6 +191,9 @@ struct AgentRunServices {
         }
         let sessionStore = sessions ?? ConversationStore(legacy: legacy)
         self.sessions = sessionStore
+        if checkpointConversationID == nil {
+            sessionStore.onDelete = { id in Task { await plugins.endSession(id, reason: .deleted) } }
+        }
         self.lifecycle = lifecycle ?? RunLifecycleCoordinator(scheduler: executionScheduler,
             storage: loadPersistentState ? SessionRunCheckpointStore(sessions: sessionStore, conversationID: checkpointConversationID)
                 : MemoryRunCheckpointStore())
@@ -788,7 +793,7 @@ struct AgentRunServices {
         let runner: AgentRuntime
         do {
             runner = AgentRuntime(store: try sessions.engineStore(for: conversationID), provider: selectedProvider,
-                                  configuration: config, tools: tools)
+                                  configuration: config, tools: tools, plugins: plugins)
         } catch {
             let message = (error is StoreError || error is SessionCommandError)
                 ? String(localized: "Conversation history is unavailable. Check available storage and reopen the app. If this history is damaged, continue in a new conversation.")
@@ -813,7 +818,7 @@ struct AgentRunServices {
                 }
                 if let usb = selectedBridge as? USBDeviceBridge { try await usb.arm() }
                 let handle = try await runner.startTurn(in: conversationID,
-                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images), turnID: identity.runID)
+                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images, submittedPrompt: query), turnID: identity.runID)
                 for await event in handle.events {
                     if Task.isCancelled { await runner.cancelTurn(identity.runID); break }
                     self?.observe(event, generation: token)
@@ -1012,12 +1017,25 @@ struct AgentRunServices {
         guard generation == token, running, (foreground || lifecycle.hasLease), approvalContinuation == nil,
               protectedDataAvailable, let identity = runIdentity else { return false }
         let nested = Self.isNestedCommandCall(request.callID)
-        let decision = await toolAuthorizationPolicy.evaluate(request)
-        guard !Task.isCancelled, generation == token, running, sessions.accepts(identity),
-              protectedDataAvailable, (foreground || lifecycle.hasLease), approvalContinuation == nil else { return false }
+        func requestIsCurrent() -> Bool {
+            !Task.isCancelled && generation == token && running && sessions.accepts(identity) &&
+                protectedDataAvailable && (foreground || lifecycle.hasLease) && approvalContinuation == nil
+        }
+        var decision = await toolAuthorizationPolicy.evaluate(request)
+        if decision == .requireConfirmation && requestIsCurrent() {
+            let input = PermissionHookInput(toolName: request.tool, callID: request.callID ?? request.id.uuidString,
+                                            toolInput: request.toolInput, detail: request.detail)
+            let context = AgentHookContext(sessionID: identity.conversationID, turnID: identity.runID)
+            switch await plugins.permissionDecision(context, for: input) {
+            case .useHost: break
+            case .allow: decision = .allow
+            case .deny: decision = .deny
+            }
+        }
+        guard requestIsCurrent() else { return false }
         if decision != .requireConfirmation {
             do {
-                try approvalRecords.register(request, run: identity, authorizationMode: .task)
+                try approvalRecords.register(request, run: identity, authorizationMode: toolAuthorizationPolicy.inputGrantMode)
                 try approvalRecords.resolve(request, run: identity, approved: decision == .allow)
             } catch {
                 stop(message: String(localized: "Task authorization expired or the action record is unavailable. No input was sent."), interrupted: true)
@@ -1070,7 +1088,7 @@ struct AgentRunServices {
                 detail: (call.name == "bash" ? String(localized: "Run a command")
                          : String(localized: "Modify a file")) + "\n" + detail,
                 imageID: "workspace:" + identity.conversationID.uuidString,
-                callID: call.callID, parametersDigest: digest)
+                callID: call.callID, parametersDigest: digest, toolInput: call.arguments)
             guard await authorizeTool(request, generation: token) else { return false }
             guard generation == token, running, sessions.accepts(identity) else { return false }
             if lifecycle.checkpoint?.phase == .waitingApproval {
