@@ -16,6 +16,8 @@ Each invocation starts in the selected workspace directory. Working-directory ch
 
 Explicitly sent attachments include an `attachment_files` manifest in model context. Its `file_path` values are relative to the conversation's initial working directory, with names, MIME types, byte counts and image dimensions. They resolve to the stored originals, including AgentKit-owned images, without copying files or exposing an absolute sandbox prefix. File and command tools can read those paths; Python can open an image directly. Preserve originals and write derived files into the workspace. When overriding `workdir`, resolve the attachment path from the initial workspace first. If the workspace is unavailable, existing text/image input still works and file tools retain their existing degradation behavior.
 
+Across conversations, `~/` addresses the current app data container and `bundle:/` addresses the installed app bundle. The file tools and the `bash` tool's `workdir` resolve both references. To run a bundled script, use its skill directory as `workdir` and pass the relative script path to the command.
+
 User image inputs sent to the model use JPEG. Only images exceeding the inference pixel threshold are downscaled; smaller images retain their dimensions, and already-small JPEGs reuse their original bytes. Format conversion and scaling do not change the stored original or its relative file reference.
 
 `curl` uses the same command lane, streams, authorization and cancellation rules

@@ -16,7 +16,7 @@ import ProviderCore
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }; return root
     }
-    func testBuiltinIsAvailableByNameWithoutPersistingIt() throws {
+    func testBuiltinIsAvailableByNameWithoutPersistingIt() async throws {
         let store = SkillStore(inMemory: true)
         let builtin = try XCTUnwrap(store.builtinPackages.first)
         XCTAssertEqual(builtin.id, SkillStore.builtinID)
@@ -34,6 +34,14 @@ import ProviderCore
         let body = try catalog.load(named: builtin.name)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
         XCTAssertEqual(object["content"] as? String, builtin.documents["SKILL.md"])
+        let file = try XCTUnwrap(object["file_path"] as? String)
+        let skillDirectory = try XCTUnwrap(object["directory"] as? String)
+        XCTAssertTrue(file.hasPrefix("bundle:/"))
+        let workspace = try FileWorkspace(root: directory())
+        let entry = try await workspace.read(filePath: file)
+        XCTAssertTrue(entry.contains(builtin.name))
+        let workdir = try await workspace.directory(filePath: skillDirectory)
+        XCTAssertEqual(try String(contentsOf: workdir.appendingPathComponent("SKILL.md"), encoding: .utf8), builtin.documents["SKILL.md"])
         XCTAssertNil(object["next_offset"])
         XCTAssertThrowsError(try store.remove(builtin.id))
     }
@@ -401,7 +409,7 @@ import ProviderCore
         XCTAssertThrowsError(try store.remove(first.id))
         let loaded = try SkillCatalog(store: store).load(named: first.name)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(loaded.utf8)) as? [String: Any])
-        XCTAssertEqual(object["directory"] as? String, folder.path)
+        XCTAssertEqual(object["directory"] as? String, AppFileReference.portable(folder.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("scripts/cli.py").path))
         try Data((document + "\nRevised instructions").utf8).write(to: folder.appendingPathComponent("SKILL.md"))
         let updated = try XCTUnwrap(store.builtinPackages.first)

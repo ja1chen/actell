@@ -29,8 +29,8 @@ struct SkillCatalog: Sendable {
         var object: [String: Any] = ["skill_name": package.name, "resource": "SKILL.md",
                                    "content": content, "available_resources": package.resources]
         if let directory {
-            object["directory"] = directory.path
-            object["file_path"] = directory.appendingPathComponent("SKILL.md").path
+            object["directory"] = AppFileReference.portable(directory.path)
+            object["file_path"] = AppFileReference.portable(directory.appendingPathComponent("SKILL.md").path)
         }
         let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
@@ -43,7 +43,7 @@ struct SkillTool: AgentTool {
     let canRead: @Sendable () async -> Bool
     var onResult: (@Sendable (ToolInvocation, ToolOutcome) async -> Void)? = nil
     var description: String {
-        "Load the current SKILL.md of an available skill by name. Returns the complete document and its directory. Read referenced files with the read tool, resolving relative paths from that directory."
+        "Load a skill by name. Returns its complete SKILL.md and directory. Read resources relative to that directory. To run scripts, pass the directory as bash workdir and use relative script paths."
     }
     var descriptor: ToolDescriptor {
         .init(name: name, description: description, parameters: DeviceTool.schema(["name": DeviceTool.property("string", "Skill name from SKILL.md metadata")], required: ["name"]))

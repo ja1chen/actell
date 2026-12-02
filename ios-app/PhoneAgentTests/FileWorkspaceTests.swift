@@ -121,7 +121,11 @@ final class FileWorkspaceTests: XCTestCase {
         _ = try await w.edit(filePath: target.path, oldString: "parent", newString: "absolute")
         let result = try object(await w.read(filePath: "../skills/test/SKILL.md"))
         XCTAssertEqual(result["content"] as? String, "1: absolute")
-        XCTAssertEqual(result["file_path"] as? String, target.path)
+        let shared = try XCTUnwrap(result["file_path"] as? String)
+        XCTAssertTrue(shared.hasPrefix("~/"))
+        let other = try FileWorkspace(root: base.root.appendingPathComponent("other"))
+        let sharedRead = try object(await other.read(filePath: shared))
+        XCTAssertEqual(sharedRead["content"] as? String, "1: absolute")
         for path in ["", "nul\0name"] {
             await assertFailure({ try await w.write(filePath: path, content: "x") }, code: "invalid_path")
         }

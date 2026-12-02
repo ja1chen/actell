@@ -1,5 +1,48 @@
 import Foundation
 
+/// File references that can be saved or handed to another conversation across app updates.
+enum AppFileReference {
+    private static let containerID = #"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"#
+    private static let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    private static let bundle = Bundle.main.bundleURL
+    private static let homePrefix = prefix(for: home, devicePath: "/var/mobile/Containers/Data/Application/" + containerID)
+    private static let bundlePrefix = prefix(for: bundle, devicePath: "/var/containers/Bundle/Application/" + containerID
+        + "/" + NSRegularExpression.escapedPattern(for: bundle.lastPathComponent))
+
+    private static func prefix(for root: URL, devicePath: String) -> NSRegularExpression {
+        let paths = Set([root.path, root.resolvingSymlinksInPath().path]).map(NSRegularExpression.escapedPattern(for:))
+        // Match local paths in prose as well as structured references. Keep remote URLs intact.
+        let alternatives = (paths + ["(?:/private)?" + devicePath]).joined(separator: "|")
+        return try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_./:-])(?:file://)?(?:"# + alternatives + #")(?=/|$)"#)
+    }
+
+    static func portable(_ text: String) -> String {
+        let withBundle = bundlePrefix.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "bundle:")
+        return homePrefix.stringByReplacingMatches(in: withBundle, range: NSRange(withBundle.startIndex..., in: withBundle), withTemplate: "~")
+    }
+
+    static func shared(_ reference: String, from workspace: @autoclosure () throws -> URL?) rethrows -> String {
+        if let url = URL(string: reference), let scheme = url.scheme {
+            return scheme.lowercased() == "file" && (url.host() ?? "").isEmpty ? portable(url.path) : reference
+        }
+        let path = portable(reference)
+        guard !path.hasPrefix("/"), !path.hasPrefix("~"), !path.hasPrefix("bundle:"),
+              UUID(uuidString: path) == nil, !path.isEmpty, let workspace = try workspace() else { return path }
+        let file = workspace.appendingPathComponent(path).standardizedFileURL
+        // An opaque result handle can also be passed unchanged. Use ./name for a planned extensionless file.
+        guard path.contains("/") || !(path as NSString).pathExtension.isEmpty || FileManager.default.fileExists(atPath: file.path)
+        else { return path }
+        return portable(file.path)
+    }
+
+    static func resolve(_ path: String, from workspace: URL) -> URL {
+        if path == "bundle:" || path.hasPrefix("bundle:/") { return bundle.appendingPathComponent(String(path.dropFirst("bundle:/".count))) }
+        if path == "~" || path.hasPrefix("~/") { return home.appendingPathComponent(String(path.dropFirst(2))) }
+        let expanded = (path as NSString).expandingTildeInPath
+        return expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : workspace.appendingPathComponent(expanded)
+    }
+}
+
 /// Text operations with a conversation working directory. Filesystem access follows
 /// platform permissions; absolute paths, parent paths, and links are supported.
 actor FileWorkspace {
@@ -149,16 +192,14 @@ actor FileWorkspace {
 
     private func fail(_ code: String, _ message: String) -> Failure { Failure(code: code, message: message) }
     private func relative(_ url: URL) -> String {
-        url.path.hasPrefix(root.path + "/") ? String(url.path.dropFirst(root.path.count + 1)) : url.path
+        url.path.hasPrefix(root.path + "/") ? String(url.path.dropFirst(root.path.count + 1)) : AppFileReference.portable(url.path)
     }
 
     private func resolve(_ path: String) throws -> URL {
         guard !path.isEmpty, path.utf8.count <= 4096, !path.contains("\0") else {
             throw fail("invalid_path", "Provide a nonempty file path without NUL bytes.")
         }
-        let expanded = (path as NSString).expandingTildeInPath
-        return (expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : root.appendingPathComponent(expanded))
-            .standardizedFileURL.resolvingSymlinksInPath()
+        return AppFileReference.resolve(path, from: root).standardizedFileURL.resolvingSymlinksInPath()
     }
 
     private func validateFile(_ url: URL) throws {
