@@ -67,7 +67,9 @@
 
 # 本机日志排查
 
-- 用户要求排查运行故障时，优先通过系统日志服务、Xcode 原生 MCP、CLI 和已有日志文件自行提取证据；Computer Use/AX 仅在原生路径不可用时兜底。不默认要求用户复制日志、截图或点击重连。Muse 日志入口与只读提取步骤见 `docs/muse-remote/DIAGNOSTICS.md`。
+- 用户要求排查运行故障时，优先通过系统日志服务、CLI 和已有日志文件自行提取证据。Computer Use/AX 仅在原生路径不可用时兜底。不默认要求用户复制日志、截图或点击重连。Muse 日志入口与只读提取步骤见 `docs/muse-remote/DIAGNOSTICS.md`。
+- 普通构建用 `xcodebuild`，读取已有 `.xcresult` 测试日志用 `xcrun xcresulttool`，提取真机会话文件用 `xcrun devicectl`。这些操作均无需连接 Xcode MCP。
+- 确需读取 Xcode 窗口的实时控制台时，首次查询先复用当前会话的 Xcode MCP 连接，尚无连接时再启动 `mcpbridge`。后续查找窗口、读取日志、轮询和重试都沿用同一条连接，只有连接断开才重建。整轮排查结束后再关闭本轮建立的连接，避免每次查询都触发授权提示并累积 Agent Activity 记录。[Apple 外部 Agent 接入说明](https://developer.apple.com/documentation/xcode/giving-external-agents-access-to-xcode)
 - 通过 `xcrun devicectl` 拉取真机 App 容器（`--domain-type appDataContainer`）数据时，严禁整包拷贝整个容器，也不默认递归扫描 `Documents/sessions` 下的附件目录。优先单文件拉取 `Documents/state.json` 定位最新会话目录（或使用 `devicectl device info files --subdirectory Documents/sessions --no-recurse --sort-by "Modification date"` 仅列顶层目录），再用 `devicectl device copy from` 定向拷贝单个 `Documents/sessions/<会话目录>/history.jsonl` 以及按需拷贝 `Documents/background-execution-events.log` 等诊断文件到 `.build/validation/`；仅在确需核对画面时按 digest 定向拉取单张 `attachments/<digest>`。读取偏好或状态文件时严禁输出密钥、凭据等敏感字段，用后清理临时副本。
 - 读取 Xcode 已有输出与触发设备动作分开：不得因此点击 Run/Stop/Pause、重新连接、调用工具、重新配对或清除日志；真机操作仍受用户当前授权约束。
 - 优先过滤固定诊断阶段/错误码和哈希关联 ID，不读取或输出凭据、签名、请求正文或无关 console 内容。真实日志证据放在忽略的 `.build/validation/`，共享文档只写原因与结论。
