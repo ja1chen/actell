@@ -20,7 +20,12 @@ public struct TurnInput: Sendable {
     public let itemID: UUID
     public let text: String
     public let images: [ModelImage]
-    public init(itemID: UUID = UUID(), text: String, images: [ModelImage] = []) { self.itemID = itemID; self.text = text; self.images = images }
+    /// User input before the host expands text attachments or other model-only material.
+    public let submittedPrompt: String
+    public init(itemID: UUID = UUID(), text: String, images: [ModelImage] = [], submittedPrompt: String? = nil) {
+        self.itemID = itemID; self.text = text; self.images = images
+        self.submittedPrompt = submittedPrompt ?? text
+    }
 }
 public struct SessionHandle: Sendable {
     public let id: UUID

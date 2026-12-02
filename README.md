@@ -10,6 +10,7 @@ https://github.com/user-attachments/assets/2aefc1a7-bdf1-42e7-83b9-51bd879256c8
 
 - Runs can use file tools (`read`, `edit`, `write`) and bundled `ios_system` commands through a tool named `bash`, not GNU Bash. `python3` and `python` use embedded CPython with preinstalled Pillow and NumPy. `curl` supports network transfers. Tool effects are automatically authorized by the host; commands and file mutations do not prompt for confirmation. Each conversation has its own starting workspace; file tools and commands can also access other paths allowed by the App's sandbox. See [scope and integration](docs/agent/COMMAND-TOOLS.md).
 - Conversations with configurable providers and models, streaming replies, readable reasoning supplied by providers, attachments and [local text skills](docs/agent/SKILLS.md). Skills can be imported or created through conversation with the built-in Skill Creator; the App discovers them from `Documents/skills/`. AgentKit preserves complete session history and manages a separate model context with budgeted compaction.
+- Native plugins can provide agents, skills, hooks and tools. Enable Memory or Personal Assistant in Settings → Extensions → Plugins. Open the pinned Personal Assistant conversation at the top of the conversation list to assign work and collect replies. [Native plugins](docs/agent/HOOKS.md)
 - Screenshot, tap, drag and wait tools. Tool calls run in order; uncertain inputs are never automatically replayed. Ordinary chat does not require a device connection.
 - Local model tasks can read screenshots, accessibility content, or both. Automatic mode lets the model choose on each observation; the default is screenshots. Selected content is sent to the model provider, and accessibility content may include off-screen text. Every mode supports taps and drags; accessibility-only input uses logical points within the reported display bounds. The experimental accessibility reader is limited to a verified system build and does not use XCTest Runner; [scope and limitations](coredevice/docs/ACCESSIBILITY.md).
 - VPN and NCM share an App-owned system pairing identity and CoreDevice backend. Controlled device tests have demonstrated screenshots and actual taps; complete tasks, drag and long-running background operation need separate acceptance.
@@ -31,11 +32,10 @@ VPN apps with built-in loopback can share the same connection with regular proxy
 
 ## Build and test
 
-Install Rust with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets. The backend uses a locked dependency graph; set `COREDEVICE_CARGO_OFFLINE=1` when the cache is complete. Xcode builds the corresponding Rust library automatically. See [App build instructions](ios-app/README.md) for signing overrides and dependency setup.
+Install Xcode’s Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) and Rust with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets. The backend uses a locked dependency graph; set `COREDEVICE_CARGO_OFFLINE=1` when the cache is complete. Xcode builds the corresponding Rust library automatically. See [App build instructions](ios-app/README.md) for signing overrides and dependency setup.
 
 ```sh
 python3 ios-app/scripts/prepare_python_runtime.py
-python3 ios-app/scripts/generate_xcode_project.py
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project ios-app/PhoneAgent.xcodeproj -scheme PhoneAgent \
   -destination 'generic/platform=iOS' -derivedDataPath .build/DeviceBuild \

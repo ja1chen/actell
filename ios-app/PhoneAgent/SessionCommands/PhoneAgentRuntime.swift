@@ -1,4 +1,5 @@
 import Foundation
+import AgentKit
 
 /// There is one app process, one conversation store, and independently lifecycle-managed conversation runners.
 @MainActor final class PhoneAgentRuntime {
@@ -291,6 +292,7 @@ import Foundation
         #endif
         return AgentViewModel()
     }
+
 }
 
 #if DEBUG

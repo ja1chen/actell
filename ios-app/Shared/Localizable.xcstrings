@@ -460,6 +460,23 @@
         }
       }
     },
+    "%lld pt" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld pt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 点"
+          }
+        }
+      }
+    },
     "%lld reasoning notes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1062,6 +1079,22 @@
         }
       }
     },
+    "Acting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在执行"
+          }
+        }
+      }
+    },
     "Action details" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1330,6 +1363,150 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加后会生成独立连接信息，仅在本次添加时提供。请通过安全方式交给你信任的 Muse 客户端。撤销会拒绝后续请求，并停止该客户端当前运行；已送出的动作无法撤回。"
+          }
+        }
+      }
+    },
+    "Assign task" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分配任务"
+          }
+        }
+      }
+    },
+    "View tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看任务"
+          }
+        }
+      }
+    },
+    "Check the collaboration details and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the collaboration details and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查协作信息后再试。"
+          }
+        }
+      }
+    },
+    "Choose an existing conversation or a task you participate in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose an existing conversation or a task you participate in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择已有的会话或你参与的任务。"
+          }
+        }
+      }
+    },
+    "Enter a task or message." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a task or message."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入任务或消息。"
+          }
+        }
+      }
+    },
+    "Assign tasks to collaborators and collect their results." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign tasks to collaborators and collect their results."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给协作者分配任务，并汇总结果。"
+          }
+        }
+      }
+    },
+    "Send message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送消息"
+          }
+        }
+      }
+    },
+    "The conversation was interrupted before its result could be confirmed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation was interrupted before its result could be confirmed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话已中断，尚无法确认结果。"
+          }
+        }
+      }
+    },
+    "The task could not start." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The task could not start."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务未能开始。"
           }
         }
       }
@@ -1840,6 +2017,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "参数无法展示"
+          }
+        }
+      }
+    },
+    "Assistant mascot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant mascot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助理吉祥物"
           }
         }
       }
@@ -2485,6 +2678,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "浏览全部模型"
+          }
+        }
+      }
+    },
+    "Built-in plugins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in plugins"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置插件"
           }
         }
       }
@@ -3314,6 +3523,23 @@
         }
       }
     },
+    "Choose a file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件"
+          }
+        }
+      }
+    },
     "Choose a file smaller than 32 KiB containing the server certificate and private key." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3820,6 +4046,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请确认将任务发送给所选模型供应商"
+          }
+        }
+      }
+    },
+    "Confirming" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirming"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待确认"
           }
         }
       }
@@ -5131,6 +5373,22 @@
         }
       }
     },
+    "Could not load memory files" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not load memory files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法载入记忆文件列表"
+          }
+        }
+      }
+    },
     "Could not open system authorization" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5538,6 +5796,23 @@
         }
       }
     },
+    "CRT scanlines" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CRT scanlines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CRT 扫描线"
+          }
+        }
+      }
+    },
     "Current authorized task" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5585,6 +5860,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义供应商"
+          }
+        }
+      }
+    },
+    "Dark background" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色背景"
           }
         }
       }
@@ -6879,6 +7171,22 @@
         }
       }
     },
+    "Error" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出错"
+          }
+        }
+      }
+    },
     "Error output" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7995,6 +8303,22 @@
         }
       }
     },
+    "Wait for feedback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait for feedback"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待反馈"
+          }
+        }
+      }
+    },
     "Window size" : {
       "localizations" : {
         "en" : {
@@ -8075,6 +8399,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输入需要有效坐标参照与本次动作授权"
+          }
+        }
+      }
+    },
+    "Index" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引"
           }
         }
       }
@@ -9320,6 +9660,22 @@
         }
       }
     },
+    "Memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆"
+          }
+        }
+      }
+    },
     "Message image" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10148,6 +10504,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前没有匹配的运行任务。"
+          }
+        }
+      }
+    },
+    "No memory files yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No memory files yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无记忆文件"
           }
         }
       }
@@ -11435,6 +11807,22 @@
         }
       }
     },
+    "Personal Assistant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal Assistant"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人助理"
+          }
+        }
+      }
+    },
     "Phone Control" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11805,6 +12193,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PNG 编码不可用"
+          }
+        }
+      }
+    },
+    "Plugin skills" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plugin skills"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件技能"
+          }
+        }
+      }
+    },
+    "Plugins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plugins"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件"
           }
         }
       }
@@ -14947,6 +15367,23 @@
         }
       }
     },
+    "Size" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尺寸"
+          }
+        }
+      }
+    },
     "Skill" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15756,6 +16193,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂时无法查询订阅用量，请稍后再试。"
+          }
+        }
+      }
+    },
+    "Succeeded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Succeeded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
           }
         }
       }
@@ -17884,6 +18337,22 @@
         }
       }
     },
+    "The plugin tool was not authorized." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The plugin tool was not authorized."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件工具未获得授权。"
+          }
+        }
+      }
+    },
     "The previous reasoning effort is no longer available. Choose a current level or the default." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19224,6 +19693,40 @@
         }
       }
     },
+    "This file cannot be displayed as text." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file cannot be displayed as text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法以文本显示这个文件。"
+          }
+        }
+      }
+    },
+    "This folder is empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is empty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件夹为空"
+          }
+        }
+      }
+    },
     "This historical screenshot has no saved local original and cannot be recovered from the tool record." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20171,6 +20674,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隧道 TLS"
+          }
+        }
+      }
+    },
+    "Try again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
           }
         }
       }
@@ -21629,6 +22148,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在查看屏幕"
+          }
+        }
+      }
+    },
+    "Uses the selected model after a turn to save lasting preferences and facts on this device for future chats." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the selected model after a turn to save lasting preferences and facts on this device for future chats."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每轮对话结束后，使用所选模型整理长期偏好与事实，保存在此设备上，供之后的对话按需查阅。"
           }
         }
       }

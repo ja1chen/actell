@@ -54,6 +54,7 @@ struct ConversationView: View {
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session?.draftAttachments?.isEmpty == false)
     }
     var body: some View {
+        let pluginToolbar = presentation.pluginToolbar
         Group {
             if let session {
                 VStack(spacing: 0) {
@@ -67,6 +68,7 @@ struct ConversationView: View {
                         .scrollDismissesKeyboard(.interactively)
                         .simultaneousGesture(TapGesture().onEnded { focused = false })
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        .scrollEdgeEffectStyle(pluginToolbar?.scrollEdgeStyle, for: .top)
                         .defaultScrollAnchor(.bottom, for: .initialOffset)
                         .scrollPosition($scrollPosition, anchor: .top)
                         .onScrollPhaseChange { old, phase, context in
@@ -171,8 +173,15 @@ struct ConversationView: View {
             } else { ContentUnavailableView(String(localized: "Conversation deleted"), systemImage: "bubble.left") }
         }
         .navigationTitle(session?.title ?? String(localized: "New conversation"))
+        .navigationSubtitle(presentation.agentSubtitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let pluginToolbar, let session {
+                ToolbarItem(placement: .principal) {
+                    pluginToolbar.title(presentation.toolbarContext(for: session))
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
             if let onToggleSidebar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: onToggleSidebar) {
@@ -182,7 +191,7 @@ struct ConversationView: View {
                     .accessibilityIdentifier("toggleSidebar")
                 }
             }
-            if session != nil && !presentation.isDraft {
+            if session != nil && !presentation.isDraft && (!presentation.isPinned || (!running && !presentation.stopping)) {
                 ToolbarItem(placement: .topBarTrailing) {
                     sessionMenu
                 }
@@ -245,11 +254,13 @@ struct ConversationView: View {
     }
     private var sessionMenu: some View {
         Menu {
-            Button {
-                renameDraft = session?.title ?? ""
-                renaming = true
-            } label: { Label(String(localized: "Rename"), systemImage: "pencil") }
-                .accessibilityIdentifier("renameConversation")
+            if !presentation.isPinned {
+                Button {
+                    renameDraft = session?.title ?? ""
+                    renaming = true
+                } label: { Label(String(localized: "Rename"), systemImage: "pencil") }
+                    .accessibilityIdentifier("renameConversation")
+            }
             // Deleting is offered only when the store can actually remove the
             // session; a run or stop keeps it in place.
             if !running && !presentation.stopping {

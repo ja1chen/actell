@@ -1,4 +1,5 @@
 import Foundation
+import ProviderCore
 
 // Deliberately typed receipts. Never serialize screenshots, raw HTTP bodies,
 // credentials, or model reasoning into persistent task history.
@@ -48,6 +49,7 @@ struct Approval: Identifiable, Sendable {
     let imageID: String
     var callID: String? = nil
     var parametersDigest = ""
+    var toolInput: ProviderCore.JSONValue = .null
     var version = 1
     // Approval-request timeout, measured from request creation, not capture time.
     var expiresAt = Date().addingTimeInterval(45)

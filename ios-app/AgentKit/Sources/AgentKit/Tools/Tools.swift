@@ -75,6 +75,16 @@ public protocol AgentTool: Sendable {
     var descriptor: ToolDescriptor { get }
     func execute(_ invocation: ToolInvocation, context: ToolExecutionContext) async throws -> ToolOutcome
 }
+public extension AgentTool {
+    static func property(_ type: String, _ description: String) -> JSONValue {
+        .object(["type": .string(type), "description": .string(description)])
+    }
+
+    static func schema(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
+        .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(JSONValue.string)),
+                 "additionalProperties": .bool(false)])
+    }
+}
 public struct ClosureTool: AgentTool {
     public let descriptor: ToolDescriptor
     private let body: @Sendable (ToolInvocation, ToolExecutionContext) async throws -> ToolOutcome

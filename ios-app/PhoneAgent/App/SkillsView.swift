@@ -8,6 +8,7 @@ struct SkillsView: View {
     @State private var deleting: SkillPackage?
     @State private var status: String?
     var body: some View {
+        let builtins = store.builtinEntries
         List {
             if status != nil || store.warning != nil {
                 Section {
@@ -15,10 +16,21 @@ struct SkillsView: View {
                     if let warning = store.warning { Text(warning).foregroundStyle(.orange) }
                 }
             }
-            if !store.builtinPackages.isEmpty {
+            if !builtins.isEmpty {
                 Section(String(localized: "Built-in skills")) {
-                    ForEach(store.builtinPackages) { skill in
-                        skillLink(skill)
+                    ForEach(builtins, id: \.package.id) { entry in
+                        skillLink(entry.package, directory: entry.directory)
+                    }
+                }
+            }
+            if !model.pluginStore.host.skillDirectories.isEmpty {
+                let catalog = SkillCatalog(store: store, pluginDirectories: model.pluginStore.host.skillDirectories)
+                let pluginSkills = catalog.visiblePluginEntries(alongside: builtins.map(\.package) + store.packages.filter(\.enabled))
+                if !pluginSkills.isEmpty {
+                    Section(String(localized: "Plugin skills")) {
+                        ForEach(pluginSkills, id: \.package.id) { entry in
+                            skillLink(entry.package, directory: entry.directory)
+                        }
                     }
                 }
             }
@@ -27,7 +39,7 @@ struct SkillsView: View {
             } else {
                 Section(String(localized: "User skills")) {
                     ForEach(store.packages) { skill in
-                        skillLink(skill)
+                        skillLink(skill, directory: store.directory(forUserSkill: skill.id))
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(String(localized: "Delete"), role: .destructive) { deleting = skill }
                                 .accessibilityIdentifier("deleteSkill-" + skill.id.uuidString)
@@ -65,8 +77,8 @@ struct SkillsView: View {
             Button(String(localized: "Delete"), role: .destructive) { if let deleting { perform { try store.remove(deleting.id) } }; deleting = nil }
         } message: { Text(String(localized: "This cannot be undone.")) }
     }
-    private func skillLink(_ skill: SkillPackage) -> some View {
-        NavigationLink { SkillDetailView(skill: skill, model: model, store: store) } label: {
+    private func skillLink(_ skill: SkillPackage, directory: URL?) -> some View {
+        NavigationLink { SkillDetailView(skill: skill, directory: directory, model: model, store: store) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(skill.name).font(.headline).lineLimit(1)
@@ -90,10 +102,10 @@ struct SkillsView: View {
 
 private struct SkillDetailView: View {
     let skill: SkillPackage
+    let directory: URL?
     @ObservedObject var model: AgentViewModel
     @ObservedObject var store: SkillStore
     @State private var status: String?
-    @State private var resource = "SKILL.md"
     var body: some View {
         VStack(spacing: 0) {
             if let current = store.packages.first(where: { $0.id == skill.id }) {
@@ -104,13 +116,7 @@ private struct SkillDetailView: View {
                     .padding()
             }
             if let status { Text(status).font(.caption).foregroundStyle(.orange).padding(.horizontal) }
-            Picker(String(localized: "Document"), selection: $resource) {
-                ForEach(skill.resources, id: \.self) { Text($0).tag($0) }
-            }.pickerStyle(.menu).padding(.horizontal)
-            ScrollView {
-                Text(skill.documents[resource] ?? String(localized: "This version does not contain this document")).font(.body.monospaced()).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-            }.accessibilityIdentifier("skillDocument")
+            SkillFileBrowser(files: SkillFiles(directory: directory, documents: skill.documents))
         }.navigationTitle(skill.name).navigationBarTitleDisplayMode(.inline)
     }
     private func setEnabled(_ enabled: Bool) {

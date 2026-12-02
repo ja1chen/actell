@@ -4,6 +4,8 @@
 
 AgentKit is the local agent runtime and session history package. It depends on ProviderCore for model and protocol types; the host provides model providers, tools, authorization and a session directory. Loading a session restores data only and does not execute tools or contact a model.
 
+Native Swift plugins can register model tools, contribute skill directories and subscribe to lifecycle events. Hosts resolve skill resources and control which plugins participate in a run. Actell currently starts only main-agent turns. AgentKit also provides a delegated-turn entry point. [Plugin and hook contract](../../docs/agent/HOOKS.md)
+
 `JSONLSessionStore` writes one authoritative `history.jsonl` directly in that directory. Its first line identifies the schema and session, with migration provenance when needed; subsequent lines contain complete inline transactions. Text, message metadata, drafts, attachment references, native continuation data and compaction snapshots stay in the log. Only binary model images are stored separately as `attachments/<sha256>`, alongside any host-owned UUID attachment directories. There is no separate session manifest, metadata file, history index or transaction blob. Removing a redundant metadata file never removes metadata fields from the history.
 
 UI history and effective model context are separate projections of committed facts. A context snapshot replaces the model window without removing earlier history. Presentation and metadata updates do not advance the context revision. File locking, compare-and-swap, transaction identity and tail recovery protect commits. The host's compact session list is a rebuildable cache: failure to save it does not undo authoritative history or block execution.

@@ -25,7 +25,7 @@ Place user skills under `~/Documents/skills/<skill-name>/`:
     └── run_cli.py       # main CLI loop printing one final JSON result
 ```
 
-- `SKILL.md` should instruct the agent to resolve script paths from the `directory` returned by `load_skill` (for example `python3 "<skill_directory>/scripts/run_cli.py" ...`), explain the `status` values printed to `stdout`, and state clear stopping boundaries.
+- `SKILL.md` should instruct the agent to use the `directory` returned by `load_skill` as the command's `workdir` and run scripts by relative path (for example `python3 scripts/run_cli.py ...`), explain the `status` values printed to `stdout`, and state clear stopping boundaries.
 - Scripts run inside Actell's embedded Python 3 runtime (standard library plus preinstalled Pillow and NumPy; no runtime `pip install`).
 
 ## Calling Actell host tools from Python

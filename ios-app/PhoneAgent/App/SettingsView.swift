@@ -7,30 +7,34 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section(String(localized: "Model")) {
-                    NavigationLink { ProvidersView(model: model) } label: {
-                        HStack(spacing: 12) { itemIcon("server.rack", .blue); Text(String(localized: "Provider")) }
+                    SettingsLink(title: String(localized: "Provider"), systemImage: "server.rack", color: .blue) {
+                        ProvidersView(model: model)
                     }.accessibilityIdentifier("openProviders")
                 }
                 Section(String(localized: "Extensions")) {
-                    NavigationLink { SkillsView(model: model, store: model.skills) } label: {
-                        HStack(spacing: 12) { itemIcon("puzzlepiece.extension", .purple); Text(String(localized: "Skills")) }
+                    SettingsLink(title: String(localized: "Plugins"), systemImage: "powerplug", color: .teal) {
+                        PluginsView(store: model.pluginStore)
+                    }.accessibilityIdentifier("managePlugins")
+                    SettingsLink(title: String(localized: "Skills"), systemImage: "puzzlepiece.extension", color: .purple) {
+                        SkillsView(model: model, store: model.skills)
                     }.accessibilityIdentifier("manageSkills")
-                    NavigationLink { BackgroundSettingsView() } label: {
-                        HStack(spacing: 12) { itemIcon("clock.arrow.circlepath", .orange); Text(String(localized: "Background mode")) }
+                    SettingsLink(title: String(localized: "Background mode"), systemImage: "clock.arrow.circlepath", color: .orange) {
+                        BackgroundSettingsView()
                     }.accessibilityIdentifier("openBackgroundSettings")
-                    NavigationLink { PhoneControlSettingsView(model: model) } label: {
-                        HStack(spacing: 12) { itemIcon("hand.tap", .green); Text(String(localized: "Phone control")) }
+                    SettingsLink(title: String(localized: "Phone control"), systemImage: "hand.tap", color: .green) {
+                        PhoneControlSettingsView(model: model)
                     }.accessibilityIdentifier("esp32ControlSettings")
-                    NavigationLink { MuseConnectionView(model: model) } label: {
-                        HStack(spacing: 12) { itemIcon("sensor.tag.radiowaves.forward", .indigo); Text("Muse Gadget") }
+                    SettingsLink(title: String(localized: "Muse Gadget"), systemImage: "sensor.tag.radiowaves.forward", color: .indigo) {
+                        MuseConnectionView(model: model)
                     }.accessibilityIdentifier("openMuseConnection")
                 }
+                PluginSettingsSection(store: model.pluginStore)
                 Section(String(localized: "Data")) {
-                    NavigationLink { AgentUsageView(store: model.sessions) } label: {
-                        HStack(spacing: 12) { itemIcon("chart.bar", .indigo); Text(String(localized: "Usage")) }
+                    SettingsLink(title: String(localized: "Usage"), systemImage: "chart.bar", color: .indigo) {
+                        AgentUsageView(store: model.sessions)
                     }
-                    NavigationLink { LocalRecordsView(model: model) } label: {
-                        HStack(spacing: 12) { itemIcon("internaldrive", .cyan); Text(String(localized: "Local records")) }
+                    SettingsLink(title: String(localized: "Local records"), systemImage: "internaldrive", color: .cyan) {
+                        LocalRecordsView(model: model)
                     }.accessibilityIdentifier("openLocalRecords")
                 }
                 if let warning = model.storageWarning { Text(warning).foregroundStyle(.orange) }
@@ -40,10 +44,43 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { dismiss() } } }
         }
     }
-    private func itemIcon(_ name: String, _ color: Color) -> some View {
-        Image(systemName: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 28, height: 28).background(color, in: RoundedRectangle(cornerRadius: 7))
-            .accessibilityHidden(true)
+}
+
+private struct SettingsLink<Destination: View>: View {
+    let title: String
+    let systemImage: String
+    let color: Color
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 28, height: 28).background(color, in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityHidden(true)
+                Text(title)
+            }
+        }
+    }
+}
+
+private struct PluginSettingsSection: View {
+    @ObservedObject var store: PluginStore
+
+    var body: some View {
+        let plugins = store.pluginsWithSettings
+        if !plugins.isEmpty {
+            Section {
+                ForEach(plugins) { plugin in
+                    ForEach(plugin.settingsPages) { page in
+                        SettingsLink(title: page.title, systemImage: page.systemImage, color: .teal) {
+                            AnyView(page.destination())
+                        }
+                        .accessibilityIdentifier("pluginSettings-" + plugin.id + "-" + page.id)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -16,6 +16,8 @@ Each invocation starts in the selected workspace directory. Working-directory ch
 
 Explicitly sent attachments include an `attachment_files` manifest in model context. Its `file_path` values are relative to the conversation's initial working directory, with names, MIME types, byte counts and image dimensions. They resolve to the stored originals, including AgentKit-owned images, without copying files or exposing an absolute sandbox prefix. File and command tools can read those paths; Python can open an image directly. Preserve originals and write derived files into the workspace. When overriding `workdir`, resolve the attachment path from the initial workspace first. If the workspace is unavailable, existing text/image input still works and file tools retain their existing degradation behavior.
 
+Across conversations, `~/` addresses the current app data container and `bundle:/` addresses the installed app bundle. The file tools and the `bash` tool's `workdir` resolve both references. To run a bundled script, use its skill directory as `workdir` and pass the relative script path to the command.
+
 User image inputs sent to the model use JPEG. Only images exceeding the inference pixel threshold are downscaled; smaller images retain their dimensions, and already-small JPEGs reuse their original bytes. Format conversion and scaling do not change the stored original or its relative file reference.
 
 `curl` uses the same command lane, streams, authorization and cancellation rules
@@ -87,13 +89,7 @@ Workspace text returned by tools is sent to the configured model provider as con
 
 Use the pinned ios_system core, files, text, shell and curl modules plus curl's libssh2/OpenSSL dependencies rather than upstream's all-inclusive package product. The local package records upstream release URLs and checksums. `THIRD_PARTY` retains the pinned upstream command dictionaries and license. Before package resolution, run `python3 ios-app/scripts/prepare_python_runtime.py` to validate and install the locked Python binary target locally. After resolving artifacts, regenerate the App registry with `python3 ios-app/scripts/generate_command_dictionary.py`. It registers upstream aliases and exported command entry points present in both device and simulator binaries, correcting framework ownership from actual symbols, plus the App-owned Python command adapter. This is the runtime's symbol registry, not a host execution allowlist or a model-facing command inventory. Adding modules requires updating the generator's module inputs and preserving their notices.
 
-Regenerate the checked-in project with:
-
-```sh
-python3 ios-app/scripts/generate_xcode_project.py
-```
-
-Then follow the existing App build/test instructions. The ios_system binary slicing, dynamic command lookup, simulator architecture and runtime symbol loading must be validated in Xcode. A valid package manifest or generated project does not establish that native linking succeeds.
+Follow the [App build and test instructions](../../ios-app/README.md) to validate native linking, ios_system binary slicing, dynamic command lookup, simulator architecture and runtime symbol loading.
 
 ## Acceptance matrix
 

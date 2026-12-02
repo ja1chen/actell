@@ -16,7 +16,7 @@ import ProviderCore
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }; return root
     }
-    func testBuiltinIsAvailableByNameWithoutPersistingIt() throws {
+    func testBuiltinIsAvailableByNameWithoutPersistingIt() async throws {
         let store = SkillStore(inMemory: true)
         let builtin = try XCTUnwrap(store.builtinPackages.first)
         XCTAssertEqual(builtin.id, SkillStore.builtinID)
@@ -34,6 +34,14 @@ import ProviderCore
         let body = try catalog.load(named: builtin.name)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
         XCTAssertEqual(object["content"] as? String, builtin.documents["SKILL.md"])
+        let file = try XCTUnwrap(object["file_path"] as? String)
+        let skillDirectory = try XCTUnwrap(object["directory"] as? String)
+        XCTAssertTrue(file.hasPrefix("bundle:/"))
+        let workspace = try FileWorkspace(root: directory())
+        let entry = try await workspace.read(filePath: file)
+        XCTAssertTrue(entry.contains(builtin.name))
+        let workdir = try await workspace.directory(filePath: skillDirectory)
+        XCTAssertEqual(try String(contentsOf: workdir.appendingPathComponent("SKILL.md"), encoding: .utf8), builtin.documents["SKILL.md"])
         XCTAssertNil(object["next_offset"])
         XCTAssertThrowsError(try store.remove(builtin.id))
     }
@@ -175,19 +183,20 @@ import ProviderCore
         XCTAssertNil(store.warning)
         XCTAssertEqual(store.packages.count, 2)
     }
-    func testFolderImportPreservesExtraFilesAndLoadsTextWithoutPackageLimits() throws {
+    func testFolderImportPreservesExtraFilesAndLoadsTextWithoutPackageLimits() async throws {
         let root = try directory(), bundle = root.appendingPathComponent("bundle")
         try FileManager.default.createDirectory(at: bundle.appendingPathComponent("references"), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: bundle.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bundle.appendingPathComponent("Scripts/helpers"), withIntermediateDirectories: true)
         let body = document + String(repeating: "a", count: 64 * 1024)
         try Data(body.utf8).write(to: bundle.appendingPathComponent("SKILL.md"))
         let reference = "REFERENCE\0" + String(repeating: "a", count: 16 * 1024)
         for index in 0..<33 {
             try Data(reference.utf8).write(to: bundle.appendingPathComponent("references/\(index).md"))
         }
-        let scriptPath = "scripts/run.sh"
+        let scriptPath = "Scripts/helpers/run.sh"
         let script = Data("echo sample".utf8)
         try script.write(to: bundle.appendingPathComponent(scriptPath))
+        try Data("#!/bin/sh\necho other".utf8).write(to: bundle.appendingPathComponent("Scripts/run.sh"))
         let invalidUTF8 = Data([0xff])
         try invalidUTF8.write(to: bundle.appendingPathComponent("binary.md"))
         let privateFile = root.appendingPathComponent("private.md")
@@ -203,13 +212,31 @@ import ProviderCore
         XCTAssertNil(imported.documents[scriptPath])
         XCTAssertNil(imported.documents["binary.md"])
         XCTAssertNil(imported.documents["outside.md"])
-        let copied = try XCTUnwrap(store.directory).appendingPathComponent(imported.id.uuidString)
+        let copied = try XCTUnwrap(store.directory(forUserSkill: imported.id))
         XCTAssertEqual(try Data(contentsOf: copied.appendingPathComponent(scriptPath)), script)
         XCTAssertEqual(try Data(contentsOf: copied.appendingPathComponent("binary.md")), invalidUTF8)
         try assertWholeDocument(imported, expected: body)
 
+        let files = SkillFiles(directory: copied, documents: imported.documents)
+        let rootEntries = try await files.entries(in: "")
+        XCTAssertTrue(rootEntries.contains(.init(path: "Scripts", isDirectory: true)))
+        XCTAssertFalse(rootEntries.contains { $0.name == "outside.md" })
+        let scripts = try await files.entries(in: "Scripts")
+        XCTAssertEqual(scripts.map(\.path), ["Scripts/helpers", "Scripts/run.sh"])
+        let helpers = try await files.entries(in: "Scripts/helpers")
+        let nested = try XCTUnwrap(helpers.first)
+        XCTAssertEqual(nested.path, scriptPath)
+        let nestedText = try await files.text(at: nested.path)
+        let otherText = try await files.text(at: "Scripts/run.sh")
+        XCTAssertEqual(nestedText, "echo sample")
+        XCTAssertEqual(otherText, "#!/bin/sh\necho other")
+
         try Data("echo updated".utf8).write(to: bundle.appendingPathComponent(scriptPath))
-        XCTAssertNotEqual(try store.importPackage(bundle).id, imported.id)
+        let newVersion = try store.importPackage(bundle)
+        XCTAssertNotEqual(newVersion.id, imported.id)
+        let newFiles = SkillFiles(directory: store.directory(forUserSkill: newVersion.id), documents: newVersion.documents)
+        let updatedText = try await newFiles.text(at: scriptPath)
+        XCTAssertEqual(updatedText, "echo updated")
 
         for path in ["../escape.md", "/tmp/private.md", "refs/../../secret.md", "refs\\private.md", "https://x/file.md", "refs//x.md"] {
             XCTAssertThrowsError(try store.add(documents: ["SKILL.md": document, path: "invalid"]))
@@ -401,7 +428,7 @@ import ProviderCore
         XCTAssertThrowsError(try store.remove(first.id))
         let loaded = try SkillCatalog(store: store).load(named: first.name)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(loaded.utf8)) as? [String: Any])
-        XCTAssertEqual(object["directory"] as? String, folder.path)
+        XCTAssertEqual(object["directory"] as? String, AppFileReference.portable(folder.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("scripts/cli.py").path))
         try Data((document + "\nRevised instructions").utf8).write(to: folder.appendingPathComponent("SKILL.md"))
         let updated = try XCTUnwrap(store.builtinPackages.first)

@@ -17,7 +17,7 @@ struct ExecutionTool: AgentTool {
     var onResult: (@Sendable (ToolInvocation, ToolOutcome) async -> Void)? = nil
 
     var descriptor: ToolDescriptor {
-        let path = DeviceTool.property("string", "File or directory path. Relative paths start in this conversation's working directory; absolute paths, ~, parent paths and links use the App's filesystem permissions.")
+        let path = DeviceTool.property("string", "File or directory path. Relative paths start in this conversation's working directory. ~/ is relative to the app's data container and bundle:/ addresses an installed app resource. Absolute paths, parent paths and links use the App's filesystem permissions.")
         let text = DeviceTool.property("string", "Literal UTF-8 text; never instructions to execute")
         let properties: [String: ProviderCore.JSONValue]
         let required: [String]
@@ -80,7 +80,7 @@ struct ExecutionTool: AgentTool {
                 let defaultTimeout = explicitMax ? maxTimeout : min(10_000, maxTimeout)
                 let timeout = try integer("timeoutMs", default: defaultTimeout, range: 100...maxTimeout)
                 try ShellInput.validate(command)
-                guard await authorizeMutation(invocation, description + "\n" + directory.path + "\n" + command) else {
+                guard await authorizeMutation(invocation, description + "\n" + AppFileReference.portable(directory.path) + "\n" + command) else {
                     let denied = ToolOutcome(kind: .denied, content: "Command execution was not approved; no command was dispatched.")
                     await onResult?(invocation, denied)
                     return denied

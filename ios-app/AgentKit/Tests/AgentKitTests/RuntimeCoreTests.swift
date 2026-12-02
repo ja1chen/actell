@@ -80,6 +80,12 @@ private actor RuntimeToolLog {
     func record(_ id: String) { calls.append(id) }
     func values() -> [String] { calls }
 }
+private struct RuntimeHookPlugin: AgentPlugin {
+    var tools: [any AgentTool] = []
+    var agents: [AgentDefinition] = []
+    let configure: @Sendable (inout AgentHooks) -> Void
+    func registerHooks(in hooks: inout AgentHooks) { configure(&hooks) }
+}
 private actor RuntimeMemoryStore: SessionStore {
     private var transactions: [SessionTransaction] = []
     var failKind: TransactionKind?
@@ -203,7 +209,12 @@ private actor RuntimeMemoryStore: SessionStore {
         _ = try await store.append(.init(sessionID: session, turnID: oldTurn, kind: .modelOutput, contextItems: calls.map { .replay(.functionCall($0)) }), expecting: 0)
         _ = try await store.append(.init(sessionID: session, turnID: oldTurn, kind: .toolClaimed, toolClaims: ["claimed"]), expecting: 1)
         let provider = RuntimeFixtureProvider([.text("new")])
-        let runtime = AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture"), tools: [tool(log)])
+        let plugin = RuntimeHookPlugin { hooks in
+            hooks.preToolUse.register { _, _ in XCTFail("Recovered call reached PreToolUse"); return .proceed }
+            hooks.postToolUse.register { _, _ in XCTFail("Recovered call reached PostToolUse"); return nil }
+        }
+        let runtime = AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture"), tools: [tool(log)],
+                                   plugins: .init(plugins: [plugin]))
         _ = try await runtime.loadSession(session)
         let state = try await store.loadContext(session)
         XCTAssertTrue(state.pendingCalls.isEmpty)
@@ -243,14 +254,33 @@ private actor RuntimeMemoryStore: SessionStore {
         XCTAssertEqual(state.items.filter { if case .message(role: .user, _) = $0 { return true }; return false }.count, 2)
     }
     func testManualPortableCompactionIsAtomicPreservesDisplayAndDoesNotReappendOldFacts() async throws {
-        let store = RuntimeMemoryStore(), provider = RuntimeFixtureProvider([]), session = UUID()
-        let runtime = AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture", budget: .init(planningTokens: 1_000_000)))
+        let store = RuntimeMemoryStore(), session = UUID()
+        let provider = RuntimeFixtureProvider(Array(repeating: .text("ok"), count: 11) + [.text("review"), .text("done")])
+        let log = RuntimeToolLog()
+        let plugin = RuntimeHookPlugin { hooks in
+            hooks.stop.register(matching: { _, attempt in attempt.lastAssistantMessage == "review" }) { _, _ in "review the details" }
+            hooks.preCompact.register { context, trigger in
+                XCTAssertEqual(context.sessionID, session)
+                XCTAssertNil(context.turnID)
+                await log.record("before " + trigger.rawValue)
+                return "Preserve the user's constraints."
+            }
+            hooks.postCompact.register { _, result in
+                XCTAssertEqual(result.outcome.method, .portable)
+                XCTAssertEqual(result.summary, "Earlier goals and facts retained.")
+                await log.record("after " + result.trigger.rawValue)
+            }
+        }
+        let runtime = AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture", budget: .init(planningTokens: 1_000_000)),
+                                   plugins: .init(plugins: [plugin]))
         for index in 0..<12 { _ = try await run(runtime, session: session, text: "goal-\(index) " + String(repeating: "details ", count: 300)) }
         let before = try await store.loadContext(session), uiBefore = try await store.readPage(.init(sessionID: session))
         let outcome = try await runtime.compactSession(session, strategy: .portable)
         XCTAssertEqual(outcome.method, .portable); XCTAssertLessThan(outcome.afterTokens, outcome.beforeTokens)
         let compacted = try await store.loadContext(session), uiAfter = try await store.readPage(.init(sessionID: session))
         XCTAssertLessThan(compacted.items.count, before.items.count); XCTAssertEqual(uiBefore.items, uiAfter.items)
+        let goal = "goal-11 " + String(repeating: "details ", count: 300)
+        XCTAssertTrue(compacted.items.contains(.message(role: .user, content: [.text(goal)])))
         _ = try await run(runtime, session: session, text: "continue")
         let inputs = await provider.inputs(); XCTAssertEqual(inputs.last?.count, compacted.items.count + 1)
         XCTAssertEqual(Array(inputs.last!.prefix(compacted.items.count)), compacted.items)
@@ -258,6 +288,9 @@ private actor RuntimeMemoryStore: SessionStore {
         let stable = try await store.loadContext(session)
         do { _ = try await runtime.compactSession(session, strategy: .portable); XCTFail("Expected invalid summary") } catch {}
         let afterFailure = try await store.loadContext(session); XCTAssertEqual(stable.items, afterFailure.items)
+        let events = await log.values(), requests = await provider.summaryRequests
+        XCTAssertEqual(events, ["before manual", "after manual", "before manual"])
+        XCTAssertTrue(requests.allSatisfy { $0.instructions?.contains("Preserve the user's constraints.") == true })
         await provider.setInvalidSummary(false)
         let next = try await run(runtime, session: session); XCTAssertEqual(next.status, .completed)
     }
@@ -271,7 +304,15 @@ private actor RuntimeMemoryStore: SessionStore {
             XCTAssertFalse(valid)
             return .init(content: "late delivery fact")
         }
-        let runtime = AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture"), tools: [blocking, tool(log)])
+        let hookLog = RuntimeToolLog()
+        let plugin = RuntimeHookPlugin { hooks in
+            hooks.postToolUse.register { _, result in
+                await hookLog.record(result.invocation.callID)
+                return nil
+            }
+        }
+        let runtime = AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture"), tools: [blocking, tool(log)],
+                                   plugins: .init(plugins: [plugin]))
         let handle = try await runtime.startTurn(in: session, input: .init(text: "goal"))
         for _ in 0..<100 { if await gate.hasEntered() { break }; try await Task.sleep(for: .milliseconds(5)) }
         await runtime.cancelTurn(handle.id)
@@ -280,6 +321,7 @@ private actor RuntimeMemoryStore: SessionStore {
         await gate.release()
         let stopped = await handle.result(); XCTAssertEqual(stopped.status, .interrupted)
         let calls = await log.values(); XCTAssertEqual(calls, ["first"])
+        let completedCalls = await hookLog.values(); XCTAssertEqual(completedCalls, ["first"])
         let facts = try await store.readTransactions(session)
         XCTAssertEqual(facts.flatMap(\.toolResults).map(\.outcome.kind), [.returned, .cancelledBeforeDispatch])
         let next = try await run(runtime, session: session); XCTAssertEqual(next.status, .completed)
@@ -422,9 +464,19 @@ private actor RuntimeMemoryStore: SessionStore {
         let setup = AgentRuntime(store: store, provider: provider, configuration: config)
         for index in 0..<8 { _ = try await run(setup, session: session, text: "prior-\(index) " + String(repeating: "facts ", count: 120)) }
         let rejecting = RuntimeFixtureProvider([.rejected(.contextCapacity), .rejected(.contextCapacity), .text("recovered")])
-        let runtime = AgentRuntime(store: store, provider: rejecting, configuration: config)
+        let events = RuntimeToolLog()
+        let plugin = RuntimeHookPlugin { hooks in
+            hooks.preCompact.register { context, trigger in
+                XCTAssertNotNil(context.turnID)
+                await events.record("pre " + trigger.rawValue)
+                return nil
+            }
+            hooks.postCompact.register { _, result in await events.record("post " + result.trigger.rawValue) }
+        }
+        let runtime = AgentRuntime(store: store, provider: rejecting, configuration: config, plugins: .init(plugins: [plugin]))
         let rejected = try await run(runtime, session: session, text: "same-user-input"); XCTAssertEqual(rejected.status, .failed)
         let requests = await rejecting.allRequests(); XCTAssertEqual(requests.count, 2)
+        let observed = await events.values(); XCTAssertEqual(observed, ["pre auto", "post auto"])
         let state = try await store.loadContext(session)
         XCTAssertEqual(state.items.filter { if case .message(role: .user, let content) = $0 { return content == [.text("same-user-input")] }; return false }.count, 1)
         let next = try await run(runtime, session: session, text: "new-request"); XCTAssertEqual(next.status, .completed)
@@ -601,5 +653,139 @@ private actor RuntimeMemoryStore: SessionStore {
         let state = try await store.loadContext(session); XCTAssertTrue(state.pendingCalls.isEmpty)
         let facts = try await store.readTransactions(session)
         XCTAssertEqual(facts.flatMap(\.toolResults).last?.outcome.kind, .cancelledBeforeDispatch)
+    }
+
+    func testNativeHooksFollowLiveTurnsAcrossRunnersAndKeepFeedbackOutOfDisplayHistory() async throws {
+        let session = UUID(), events = RuntimeToolLog(), executed = RuntimeToolLog(), store = RuntimeMemoryStore()
+        let opening = RuntimeGate()
+        let provider = RuntimeFixtureProvider([
+            .tools([.init(id: "veto", name: "effect", arguments: "{}"), .init(id: "run", name: "effect", arguments: "{}"),
+                    .init(id: "invalid", name: "missing", arguments: "{}")]),
+            .text("draft"), .text("finished"), .text("next"), .text("resumed")
+        ], chain: true)
+        let plugin = RuntimeHookPlugin(tools: [tool(executed)]) { hooks in
+            hooks.sessionStart.register { scope, source in
+                XCTAssertEqual(scope.sessionID, session)
+                await events.record("start " + source.rawValue)
+                if source == .startup { await opening.wait() }
+                return "session preference"
+            }
+            hooks.sessionEnd.register { _, reason in await events.record(reason.rawValue) }
+            hooks.userPromptSubmit.register { context, prompt in
+                XCTAssertTrue(context.availableTools.contains("effect"))
+                await context.addTurnInstructions("Current guidance for " + prompt)
+                await events.record("submit " + prompt)
+                return "recall"
+            }
+            hooks.preToolUse.register { _, call in
+                await events.record("pre " + call.callID)
+                return call.callID == "veto" ? .deny(reason: "Choose another tool") : .proceed
+            }
+            hooks.postToolUse.register { _, result in
+                await events.record("post " + result.invocation.callID)
+                XCTAssertEqual(result.outcome.content, "receipt")
+                return "tool note"
+            }
+            hooks.stop.register { _, attempt in
+                await events.record("stop " + attempt.lastAssistantMessage)
+                XCTAssertEqual(attempt.stopHookActive, attempt.lastAssistantMessage == "finished")
+                return attempt.lastAssistantMessage == "draft" ? "complete the answer" : nil
+            }
+            hooks.stop.afterCommit { _, turn in
+                await events.record("committed " + turn.userPrompt + " " + turn.assistantMessage)
+            }
+        }
+        let second = RuntimeHookPlugin { hooks in
+            hooks.userPromptSubmit.register { _, _ in "second plugin" }
+        }
+        let host = AgentPluginHost(combining: [.init(plugins: [plugin]), .init(plugins: [second])])
+        func runner() -> AgentRuntime {
+            AgentRuntime(store: store, provider: provider, configuration: .init(model: "fixture", storage: .responseChain),
+                         plugins: host)
+        }
+        let first = runner()
+        let cancelled = try await first.startTurn(in: session, input: .init(text: "cancel during startup"))
+        for _ in 0..<100 {
+            if await opening.hasEntered() { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard await opening.hasEntered() else {
+            await first.cancelTurn(cancelled.id)
+            XCTFail("The session start handler was never entered")
+            return
+        }
+        await first.cancelTurn(cancelled.id)
+        await opening.release()
+        let interrupted = await cancelled.result(), unopened = try await store.loadContext(session)
+        XCTAssertEqual(interrupted.status, .interrupted)
+        XCTAssertTrue(unopened.items.isEmpty)
+        let handle = try await first.startTurn(in: session, input: .init(text: "question + attachment", submittedPrompt: "question"))
+        let result = await handle.result()
+        XCTAssertEqual(result.text, "finished")
+        _ = try await run(runner(), session: session, text: "follow up")
+        await host.endSession(session)
+        await host.endSession(session)
+        _ = try await first.loadSession(session)
+        _ = try await run(first, session: session, text: "reopen")
+        let observed = await events.values(), effects = await executed.values()
+        XCTAssertEqual(observed, ["start startup", "submit question", "pre veto", "pre run", "post run", "pre invalid",
+                                  "stop draft", "stop finished", "committed question finished", "submit follow up", "stop next",
+                                  "committed follow up next", "closed", "start resume", "submit reopen", "stop resumed", "committed reopen resumed"])
+        XCTAssertEqual(effects, ["run"])
+        let requests = await provider.allRequests()
+        XCTAssertEqual(requests.first?.tools.map(\.name), ["effect"])
+        XCTAssertEqual(requests.first?.instructions, "Current guidance for question")
+        XCTAssertEqual(requests.last?.instructions, "Current guidance for reopen")
+        let inputs = await provider.inputs()
+        XCTAssertEqual(inputs[0].compactMap(Self.lastTextPart), ["session preference", "recall", "second plugin", "question + attachment"])
+        XCTAssertEqual(inputs[1].last.flatMap(Self.lastTextPart), "tool note")
+        XCTAssertEqual(inputs[2].compactMap(Self.lastTextPart), ["complete the answer"])
+        let facts = try await store.readTransactions(session)
+        XCTAssertEqual(facts.flatMap(\.toolResults).map(\.outcome.kind), [.denied, .returned, .validationFailed])
+        XCTAssertEqual(facts.flatMap(\.toolClaims), ["run", "invalid"])
+        let page = try await store.readPage(.init(sessionID: session))
+        XCTAssertEqual(page.items.filter { $0.role == "user" }.map(\.text), ["question + attachment", "follow up", "reopen"])
+    }
+
+    func testDelegatedTurnUsesChildContextAndItsOwnStopDecision() async throws {
+        let child = UUID(), origin = SubagentOrigin(parentSessionID: UUID(), parentTurnID: UUID(), agentType: "research")
+        let events = RuntimeToolLog(), provider = RuntimeFixtureProvider([.text("draft"), .text("child report")])
+        let lookup = tool(events, name: "research_lookup")
+        let definition = AgentDefinition(id: "research", name: "Research", summary: "", instructions: "Research the primary sources.") {
+            $0 == origin ? [lookup] : []
+        }
+        let plugin = RuntimeHookPlugin(agents: [definition]) { hooks in
+            hooks.sessionStart.register { _, _ in XCTFail("Child entered the main session lifecycle"); return nil }
+            hooks.userPromptSubmit.register { _, _ in XCTFail("Delegation was reported as user input"); return nil }
+            hooks.stop.register { _, _ in XCTFail("Child entered the main stop hook"); return nil }
+            hooks.subagentStart.register { scope, prompt in
+                XCTAssertEqual(scope.subagent, origin)
+                XCTAssertEqual(scope.sessionID, child)
+                await events.record(prompt)
+                return "child context"
+            }
+            hooks.subagentStop.register { scope, attempt in
+                XCTAssertEqual(scope.subagent, origin)
+                await events.record(attempt.lastAssistantMessage)
+                return attempt.stopHookActive ? nil : "include sources"
+            }
+        }
+        let runtime = AgentRuntime(store: RuntimeMemoryStore(), provider: provider, configuration: .init(model: "fixture"),
+                                   plugins: .init(plugins: [plugin]), sessionAgents: [child: definition.id])
+        let handle = try await runtime.startSubagentTurn(in: child, origin: origin, input: .init(text: "look up evidence"))
+        let result = await handle.result(), observed = await events.values(), inputs = await provider.inputs()
+        XCTAssertEqual(result.text, "child report")
+        XCTAssertEqual(observed, ["look up evidence", "draft", "child report"])
+        XCTAssertEqual(inputs[0].first.flatMap(Self.lastTextPart), "child context")
+        XCTAssertEqual(inputs[1].last.flatMap(Self.lastTextPart), "include sources")
+        for request in await provider.allRequests() {
+            XCTAssertTrue(request.instructions?.contains(definition.instructions) == true)
+            XCTAssertEqual(request.tools.map(\.name), ["research_lookup"])
+        }
+    }
+
+    private nonisolated static func lastTextPart(_ item: ModelInputItem) -> String? {
+        guard case .message(role: .user, let parts) = item, case .text(let value) = parts.last else { return nil }
+        return value
     }
 }

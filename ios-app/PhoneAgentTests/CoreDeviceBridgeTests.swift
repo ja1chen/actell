@@ -254,7 +254,7 @@ import ProviderCore
         }
     }
 
-    func testWorkerCompletionPublishesNavigationOnAppOwner() async throws {
+    func testForegroundCompletionKeepsSelectionAndActivityLinksOpenTheFinishedRun() async throws {
         let model = AgentViewModel(sessions: ConversationStore(inMemory: true), loadPersistentState: false,
             runServicesFactory: { _ in AgentRunServices(provider: DisconnectedChatProvider(requestsScreenshot: false), bridge: UnavailableBridge()) })
         let first = model.createConversation(mode: .live)
@@ -262,17 +262,22 @@ import ProviderCore
         let worker = model.executionModel(for: workerID)
         let presentation = AgentPresentationAdapter(model: model, sessionID: workerID)
         XCTAssertTrue(model.send("test", in: workerID, cloudConsent: true))
+        let run = try XCTUnwrap(worker.ownedRun)
         model.selectConversation(first)
         for _ in 0..<200 {
             if !worker.running { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(model.sessions.conversation(workerID)?.phase, .completed)
-        XCTAssertEqual(model.activityNavigation?.route.sessionID, workerID)
-        XCTAssertEqual(model.activityNavigation?.id, worker.activityNavigation?.id)
+        XCTAssertEqual(model.selectedConversationID, first)
+        XCTAssertNil(model.activityNavigation)
+        XCTAssertNil(presentation.activityNavigation)
+        let route = AgentActivityRoute(sessionID: workerID, runID: run.runID)
+        XCTAssertTrue(model.openActivityURL(route.url))
+        XCTAssertEqual(model.activityNavigation?.route, route)
         XCTAssertEqual(presentation.activityNavigation?.id, model.activityNavigation?.id)
         let previous = model.activityNavigation?.id
-        XCTAssertTrue(model.openActivityURL(try XCTUnwrap(model.activityNavigation?.route.url)))
+        XCTAssertTrue(model.openActivityURL(route.url))
         XCTAssertNotEqual(model.activityNavigation?.id, previous, "Repeated links issue another scroll request")
         XCTAssertEqual(presentation.activityNavigation?.id, model.activityNavigation?.id)
     }

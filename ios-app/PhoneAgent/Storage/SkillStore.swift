@@ -97,9 +97,9 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     // Shipped references are immutable and never written into user directories.
     static let builtinID = UUID(uuidString: "8098422E-79C6-49BF-9205-E58F166F42D5")!
     static let creatorID = UUID(uuidString: "E6C42B35-1664-47CE-8595-1E368668267B")!
-    var builtinPackages: [SkillPackage] {
-        Self.loadBuiltinEntries(at: builtinRoot).map(\.package)
-    }
+    var builtinEntries: [(package: SkillPackage, directory: URL)] { Self.loadBuiltinEntries(at: builtinRoot) }
+    var builtinPackages: [SkillPackage] { builtinEntries.map(\.package) }
+    func directory(forUserSkill id: UUID) -> URL? { locations[id] }
     static func loadBuiltinEntries(at root: URL?) -> [(package: SkillPackage, directory: URL)] {
         guard let root, let folders = try? FileManager.default.contentsOfDirectory(
             at: root,
@@ -119,10 +119,6 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
             return lhs.lastPathComponent < rhs.lastPathComponent
         }
         return ordered.compactMap { folder in
-            guard let info = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                  info.isDirectory == true, info.isSymbolicLink != true,
-                  let documents = try? readDocuments(folder),
-                  let checked = try? SkillPackage.make(documents: documents) else { return nil }
             let id: UUID
             switch folder.lastPathComponent {
             case "ios-operation": id = builtinID
@@ -132,20 +128,30 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
                 let uuid = hash.withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) }
                 id = UUID(uuid: uuid)
             }
-            return (Self.identify(checked, id: id, enabled: true), folder)
+            return resourceEntry(at: folder, id: id)
         }
+    }
+    static func resourceEntry(at folder: URL, id: UUID? = nil) -> (package: SkillPackage, directory: URL)? {
+        guard let info = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              info.isDirectory == true, info.isSymbolicLink != true,
+              let documents = try? readDocuments(folder),
+              let checked = try? SkillPackage.make(documents: documents) else { return nil }
+        let identity = id ?? directoryID("plugin-skill/" + checked.name)
+        return (identify(checked, id: identity, enabled: true), folder)
     }
     var enabledSnapshot: [SkillPackage] {
         refresh()
         return builtinPackages + packages.filter(\.enabled)
     }
-    func skill(named name: String) throws -> (package: SkillPackage, directory: URL?) {
+    func skill(named name: String, pluginEntries: [(package: SkillPackage, directory: URL)] = []) throws -> (package: SkillPackage, directory: URL?) {
         refresh()
         if let builtin = Self.loadBuiltinEntries(at: builtinRoot).first(where: { $0.package.name == name }) {
             return (builtin.package, builtin.directory)
         }
         let matches = packages.filter { $0.name == name }
-        guard let package = matches.first(where: \.enabled) ?? matches.first else { throw AppError.invalid(String(localized: "Skill not found")) }
+        if let package = matches.first(where: \.enabled) { return (package, locations[package.id]) }
+        if let entry = pluginEntries.first(where: { $0.package.name == name }) { return (entry.package, entry.directory) }
+        guard let package = matches.first else { throw AppError.invalid(String(localized: "Skill not found")) }
         return (package, locations[package.id])
     }
     /// Refresh discovery metadata and resolve loads against the current files.

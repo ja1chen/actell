@@ -456,7 +456,9 @@ extension ExecutionToolTests {
         let call = ModelToolCall(id: "denied-auto", name: "write", arguments: #"{"file_path":"denied.txt","content":"must not appear"}"#)
         let model = AgentViewModel(sessions: store, loadPersistentState: false,
             runServices: .init(provider: AuthorizationFixtureProvider(calls: [call]), bridge: UnavailableBridge()),
-            toolAuthorizationPolicy: .init(evaluate: { _ in .deny }))
+            toolAuthorizationPolicy: .init(evaluate: { _ in .deny }), plugins: .init(plugins: [AuthorizationHookPlugin { hooks in
+                hooks.permissionRequest.register { _, _ in XCTFail("A host denial reached the confirmation hook"); return .allow }
+            }]))
         let id = model.createConversation(mode: .live), workspace = try store.workspaceDirectory(id)
         addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
         XCTAssertTrue(model.send("Try the denied synthetic write", in: id, cloudConsent: true))
@@ -466,28 +468,94 @@ extension ExecutionToolTests {
         XCTAssertEqual(model.approvalRecords.records.first?.state, .denied)
         XCTAssertEqual(store.conversation(id)?.phase, .blocked)
     }
-    @MainActor func testStopWhileAsyncPolicyWaitsFencesItsLateAllowDecision() async throws {
-        let gate = AuthorizationDecisionGate(), store = ConversationStore(inMemory: true)
-        let call = ModelToolCall(id: "late-auto", name: "write", arguments: #"{"file_path":"late.txt","content":"must not appear"}"#)
+
+    @MainActor func testPermissionHookUsesTheConversationRunnerAndSingleActionGrant() async throws {
+        let store = ConversationStore(inMemory: true)
+        let first = store.create(mode: .live), session = store.create(mode: .live)
+        let opened = expectation(description: "One start across both turns")
+        let permission = expectation(description: "Actual file permission request")
+        let ended = expectation(description: "Deleted session ended")
+        let call = ModelToolCall(id: "plugin-write", name: "write", arguments: #"{"file_path":"hook.txt","content":"approved"}"#)
+        let plugin = AuthorizationHookPlugin { hooks in
+            hooks.sessionStart.register(matching: { context, _ in context.sessionID == session }) { context, source in
+                XCTAssertEqual(context.sessionID, session)
+                XCTAssertEqual(source, .startup)
+                opened.fulfill()
+                return nil
+            }
+            hooks.permissionRequest.register { context, request in
+                XCTAssertNotNil(context.turnID)
+                XCTAssertEqual(request.callID, call.id)
+                XCTAssertEqual(request.toolName, "write")
+                XCTAssertEqual(request.toolInput, .object(["file_path": .string("hook.txt"), "content": .string("approved")]))
+                if context.sessionID == session { permission.fulfill() }
+                return .allow
+            }
+            hooks.permissionRequest.register(matching: { context, _ in context.sessionID == first }) { _, _ in .deny }
+            hooks.sessionEnd.register { context, reason in
+                XCTAssertEqual(context.sessionID, session)
+                XCTAssertEqual(reason, .deleted)
+                ended.fulfill()
+            }
+        }
         let model = AgentViewModel(sessions: store, loadPersistentState: false,
             runServices: .init(provider: AuthorizationFixtureProvider(calls: [call]), bridge: UnavailableBridge()),
-            toolAuthorizationPolicy: .init(evaluate: { _ in await gate.decide() }))
-        let id = model.createConversation(mode: .live), workspace = try store.workspaceDirectory(id)
+            toolAuthorizationPolicy: .userConfirmation, plugins: .init(plugins: [plugin]))
+        model.selectConversation(first)
+        let worker = model.executionModel(for: session), workspace = try store.workspaceDirectory(session)
         addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
-        XCTAssertTrue(model.send("Wait for a synthetic policy decision", in: id, cloudConsent: true))
-        for _ in 0..<250 {
-            if await gate.waiting { break }
-            try await Task.sleep(for: .milliseconds(20))
+        for prompt in ["write the file", "follow up"] {
+            XCTAssertTrue(model.send(prompt, in: session, cloudConsent: true))
+            try await waitForAuthorizationRun(worker)
+            XCTAssertEqual(store.conversation(session)?.phase, .completed)
         }
-        let waiting = await gate.waiting
-        XCTAssertTrue(waiting)
-        model.stop()
-        await gate.allow()
+        XCTAssertEqual(try String(contentsOf: workspace.appendingPathComponent("hook.txt"), encoding: .utf8), "approved")
+        XCTAssertEqual(worker.approvalRecords.records.map(\.state), [.finished])
+        XCTAssertEqual(worker.approvalRecords.records.first?.authorizationMode, .perAction)
+        store.delete(session)
+        await fulfillment(of: [opened, permission, ended], timeout: 3, enforceOrder: true)
+
+        let deniedWorkspace = try store.workspaceDirectory(first)
+        addTeardownBlock { try? FileManager.default.removeItem(at: deniedWorkspace) }
+        XCTAssertTrue(model.send("try the write", in: first, cloudConsent: true))
         try await waitForAuthorizationRun(model)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: workspace.appendingPathComponent("late.txt").path))
-        XCTAssertTrue(model.approvalRecords.records.isEmpty)
-        XCTAssertNil(model.approval)
+        XCTAssertEqual(store.conversation(first)?.phase, .blocked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: deniedWorkspace.appendingPathComponent("hook.txt").path))
+        XCTAssertEqual(model.approvalRecords.records.last?.state, .denied)
     }
+    @MainActor func testStopWhileAsyncPolicyWaitsFencesItsLateAllowDecision() async throws {
+        for waitsInHook in [false, true] {
+            let gate = AuthorizationDecisionGate(), store = ConversationStore(inMemory: true)
+            let call = ModelToolCall(id: "late-auto", name: "write", arguments: #"{"file_path":"late.txt","content":"must not appear"}"#)
+            let policy: ToolAuthorizationPolicy = waitsInHook ? .userConfirmation : .init(evaluate: { _ in await gate.decide() })
+            let plugin = AuthorizationHookPlugin { hooks in
+                hooks.permissionRequest.register { _, _ in await gate.decide() == .allow ? .allow : .deny }
+            }
+            let model = AgentViewModel(sessions: store, loadPersistentState: false,
+                runServices: .init(provider: AuthorizationFixtureProvider(calls: [call]), bridge: UnavailableBridge()),
+                toolAuthorizationPolicy: policy, plugins: .init(plugins: [plugin]))
+            let id = model.createConversation(mode: .live), workspace = try store.workspaceDirectory(id)
+            addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
+            XCTAssertTrue(model.send("Wait for a synthetic policy decision", in: id, cloudConsent: true))
+            for _ in 0..<250 {
+                if await gate.waiting { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let waiting = await gate.waiting
+            XCTAssertTrue(waiting)
+            model.stop()
+            await gate.allow()
+            try await waitForAuthorizationRun(model)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: workspace.appendingPathComponent("late.txt").path))
+            XCTAssertTrue(model.approvalRecords.records.isEmpty)
+            XCTAssertNil(model.approval)
+        }
+    }
+}
+
+private struct AuthorizationHookPlugin: AgentPlugin {
+    let configure: @Sendable (inout AgentHooks) -> Void
+    nonisolated func registerHooks(in hooks: inout AgentHooks) { configure(&hooks) }
 }
 
 private actor AuthorizationDecisionGate {

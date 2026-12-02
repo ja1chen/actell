@@ -10,6 +10,7 @@ https://github.com/user-attachments/assets/2aefc1a7-bdf1-42e7-83b9-51bd879256c8
 
 - 任务可使用文件工具 `read`、`edit`、`write`，并通过名为 `bash` 的工具调用内置 `ios_system` 命令（非 GNU Bash）。`python3` 和 `python` 使用内嵌 CPython，预装 Pillow 与 NumPy；`curl` 支持网络传输。工具操作由 App 自动授权，命令执行及文件修改不再逐次询问。各会话有独立的起始工作目录，文件工具与命令也可访问 App 沙盒权限允许的其他路径；参见[范围与集成说明](docs/agent/COMMAND-TOOLS.md)。
 - 可配置服务商与模型的会话、流式回复、服务商提供的可读思考、附件与[本地文本技能](docs/agent/SKILLS.md)。技能可导入，也可通过对话使用内嵌 Skill Creator 创建，App 从 `Documents/skills/` 自动发现。AgentKit 保留完整会话历史，独立管理模型上下文与有预算的压缩。
+- 原生插件可以提供 Agent、技能、Hook 和工具。在设置的「扩展能力」分组进入「插件」，可独立开启「记忆」和「个人助理」。打开会话列表顶部的「个人助理」，即可给协作者分配任务、查看结果。[原生插件](docs/agent/HOOKS.md)
 - 截图、点击、拖动和等待工具，按顺序执行；结果未知的输入不自动重放。普通聊天不要求设备连接。
 - 本地模型任务可选择截图、无障碍内容或两者；自动模式由模型每次选择观察方式，默认使用截图。所选内容会发送给模型服务商，无障碍内容可能包含屏幕外文本。所有模式都支持点击和拖动；纯无障碍模式使用所返回显示边界内的逻辑点坐标。试验性无障碍读取器仅支持已验证的系统构建，不启动 XCTest Runner；见[范围与限制](coredevice/docs/ACCESSIBILITY.md)。
 - VPN 与 NCM 共用 App 的系统配对身份和 CoreDevice 后端。受控实机已获得截图与实际点击效果；完整任务、拖动和长期后台需要单独验收。
@@ -31,11 +32,10 @@ https://github.com/user-attachments/assets/2aefc1a7-bdf1-42e7-83b9-51bd879256c8
 
 ## 构建与测试
 
-安装 Rust 及 `aarch64-apple-ios`、`aarch64-apple-ios-sim` target。后端锁定依赖；缓存完整时可设置 `COREDEVICE_CARGO_OFFLINE=1`。Xcode 自动构建对应 Rust 库。签名覆盖与依赖准备见 [App 构建说明](ios-app/README.md)。
+安装 Xcode 的 Metal Toolchain（`xcodebuild -downloadComponent MetalToolchain`），以及 Rust 和 `aarch64-apple-ios`、`aarch64-apple-ios-sim` target。后端锁定依赖；缓存完整时可设置 `COREDEVICE_CARGO_OFFLINE=1`。Xcode 自动构建对应 Rust 库。签名覆盖与依赖准备见 [App 构建说明](ios-app/README.md)。
 
 ```sh
 python3 ios-app/scripts/prepare_python_runtime.py
-python3 ios-app/scripts/generate_xcode_project.py
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project ios-app/PhoneAgent.xcodeproj -scheme PhoneAgent \
   -destination 'generic/platform=iOS' -derivedDataPath .build/DeviceBuild \
