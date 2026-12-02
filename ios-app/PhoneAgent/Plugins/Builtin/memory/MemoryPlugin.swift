@@ -9,9 +9,14 @@ struct MemoryPlugin: AgentPlugin {
     init(directory: URL) { memory = MarkdownMemory(directory: directory) }
 
     static func registration(in documents: URL) -> NativePlugin {
-        NativePlugin(id: "memory", name: String(localized: "Memory"),
+        let plugin = MemoryPlugin(directory: documents.appendingPathComponent("memories", isDirectory: true))
+        return NativePlugin(id: "memory", name: String(localized: "Memory"),
             description: String(localized: "Uses the selected model after a turn to save lasting preferences and facts on this device for future chats."),
-            implementation: MemoryPlugin(directory: documents.appendingPathComponent("memories", isDirectory: true)))
+            implementation: plugin, settingsPages: [
+                PluginSettingsPage(id: "files", title: String(localized: "Memory"), systemImage: "brain") {
+                    MemoryFilesView(memory: plugin.memory)
+                }
+            ])
     }
 
     func registerHooks(in hooks: inout AgentHooks) {
@@ -46,6 +51,42 @@ actor MarkdownMemory {
     private let logger = Logger(subsystem: "Actell", category: "Memory")
 
     init(directory: URL) { self.directory = directory }
+
+    struct File: Identifiable, Hashable, Sendable {
+        let url: URL
+        let title: String
+        var id: URL { url }
+    }
+
+    func files() async throws -> [File] {
+        let urls = try contents(ofDirectory: directory) + contents(ofDirectory: entries)
+        var files: [File] = []
+        var indexFile: File?
+        for url in urls where url.pathExtension.lowercased() == "md" {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+            if url.standardizedFileURL == index.standardizedFileURL {
+                indexFile = File(url: url, title: String(localized: "Index"))
+            } else {
+                let title = await fileTitle(at: url)
+                files.append(File(url: url, title: title))
+            }
+        }
+        files.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        if let indexFile { files.insert(indexFile, at: 0) }
+        return files
+    }
+
+    func contents(of file: File) throws -> String {
+        try String(contentsOf: file.url, encoding: .utf8)
+    }
+
+    private func fileTitle(at url: URL) async -> String {
+        if let line = try? await url.lines.first(where: { _ in true }), line.hasPrefix("# ") {
+            let title = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+            if !title.isEmpty { return title }
+        }
+        return url.lastPathComponent
+    }
 
     func indexForReading() -> URL? {
         do { return try currentIndex() }
@@ -130,11 +171,16 @@ actor MarkdownMemory {
         _ = try currentIndex()
     }
 
-    private func existingNotes() throws -> [Note] {
-        let urls: [URL]
-        do { urls = try FileManager.default.contentsOfDirectory(at: entries, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) }
+    private func contents(ofDirectory folder: URL) throws -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey],
+                                                               options: [.skipsHiddenFiles])
+        }
         catch CocoaError.fileReadNoSuchFile { return [] }
-        return try urls.filter { $0.pathExtension == "md" }.compactMap { url in
+    }
+
+    private func existingNotes() throws -> [Note] {
+        try contents(ofDirectory: entries).filter { $0.pathExtension == "md" }.compactMap { url in
             let text = try String(contentsOf: url, encoding: .utf8)
             guard let heading = text.range(of: "\n\n"), text.hasPrefix("# "),
                   let summary = text.range(of: "\n\n", range: heading.upperBound..<text.endIndex) else { return nil }

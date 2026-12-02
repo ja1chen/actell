@@ -1,6 +1,6 @@
 import AgentKit
-import Combine
 import Foundation
+import SwiftUI
 
 struct PinnedConversation: Identifiable {
     var id = UUID()
@@ -14,6 +14,14 @@ struct NativePlugin: Identifiable {
     let description: String
     let implementation: any AgentPlugin
     var pinnedConversation: PinnedConversation? = nil
+    var settingsPages: [PluginSettingsPage] = []
+}
+
+struct PluginSettingsPage: Identifiable {
+    let id: String
+    let title: String
+    let systemImage: String
+    let destination: @MainActor () -> any View
 }
 
 @MainActor final class PluginStore: ObservableObject {
@@ -30,6 +38,9 @@ struct NativePlugin: Identifiable {
     var collaborationEnabled: Bool { host.tools.contains { $0 is CollaborationTool } }
     var pinnedConversations: [PinnedConversation] {
         installed.filter { enabledIDs.contains($0.id) }.compactMap { entries[$0.id] }
+    }
+    var pluginsWithSettings: [NativePlugin] {
+        installed.filter { enabledIDs.contains($0.id) && !$0.settingsPages.isEmpty }
     }
 
     init(installed: [NativePlugin], defaults: UserDefaults?, base: AgentPluginHost = .init(), collaboration: CollaborationService = .init()) {

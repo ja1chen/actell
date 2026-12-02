@@ -10,6 +10,7 @@
 | --- | --- |
 | `agents` | 收集具有稳定 ID、名称、简介、系统指令和专属工具的 `AgentDefinition`。宿主将会话与定义绑定。 |
 | `NativePlugin.pinnedConversation` | 在 App 的会话列表顶部注册一个固定入口，指定 Agent 定义和本地化标题。启用插件即可从入口打开它的专属会话。 |
+| `NativePlugin.settingsPages` | 在设置的「扩展能力」分组之后显示已启用插件的页面入口。每个页面提供插件内唯一的 ID、本地化标题、SF Symbols 图标名和目标视图。设置页统一渲染列表行，按插件注册顺序和页面声明顺序排列。 |
 | `skillDirectories` | 读取各资源目录的 `SKILL.md`，把名称和说明加入技能目录。模型可以用 `load_skill` 加载正文，用 `read` 读取引用。 |
 | `registerHooks(in:)` | 在对应事件调用已注册的处理器。 |
 | `tools` | 将每个 `AgentTool` 的名称、用途说明和参数 Schema 发送给支持工具的模型。模型选择调用时，交给同一实例执行。 |
@@ -75,6 +76,8 @@ struct ReferencePlugin: AgentPlugin {
 记忆在此设备的会话之间共享。启用后，`Stop.afterCommit` 在主回合成功保存时将整理工作排入队列。它使用本轮选定的模型另发一次无工具请求，输入是用户提交的文本、最终答复和已有主题摘要。模型提炼长期偏好、事实和修正，普通对话可以返回空更新。附件原始内容和工具轨迹不直接加入整理请求。离线演示不发起整理请求。
 
 每个主题占用 `Documents/memories/entries/` 下的一个 Markdown 文件，保存标题、摘要和明细。同一主题的修正更新原文件。`Documents/memories/MEMORY.md` 列出主题摘要并链接到明细。插件按完成回合的入队顺序整理，原子替换每个文件，索引可从明细重建。
+
+启用插件后，打开「设置 → 记忆」可以查看已有索引与主题文件。列表按主题标题排列，索引位于首行。详情按 Markdown 排版，点按索引中的主题链接可打开对应文件，长按正文可复制 Markdown 原文。浏览仅从本机读取文件。
 
 启用记忆后，主回合和受派回合都通过已有的 `read` 工具查阅同一份索引。`UserPromptSubmit` 和 `SubagentStart` 为支持读取的回合提供 `~/Documents/memories/MEMORY.md`。首次准备索引时，即使尚未保存条目，也会创建只有标题的 `MEMORY.md`。用户检查是否有记忆时可直接读取索引，询问历史偏好或决定时再读取相关明细。索引无法访问时，读取指引会告知该回合无法核实记忆。
 

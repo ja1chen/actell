@@ -5291,6 +5291,22 @@
         }
       }
     },
+    "Could not load memory files" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not load memory files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法载入记忆文件列表"
+          }
+        }
+      }
+    },
     "Could not open system authorization" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8255,6 +8271,22 @@
         }
       }
     },
+    "Index" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Index"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引"
+          }
+        }
+      }
+    },
     "Input" : {
       "localizations" : {
         "en" : {
@@ -10340,6 +10372,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前没有匹配的运行任务。"
+          }
+        }
+      }
+    },
+    "No memory files yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No memory files yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无记忆文件"
           }
         }
       }
@@ -20427,6 +20475,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隧道 TLS"
+          }
+        }
+      }
+    },
+    "Try again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
           }
         }
       }
