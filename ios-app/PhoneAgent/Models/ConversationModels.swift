@@ -111,6 +111,9 @@ struct ToolStep: Codable, Sendable, Equatable {
         case "type_text": return String(localized: "Type text")
         case "wait": return String(localized: "Wait")
         case "finish": return String(localized: "Finish run")
+        case "assign_task": return String(localized: "Assign task")
+        case "send_message": return String(localized: "Send message")
+        case "wait_for_updates": return String(localized: "Wait for feedback")
         case "load_skill": return String(localized: "Skill") + (skillName.map { " · " + $0 } ?? "")
         default: return name
         }
@@ -150,6 +153,7 @@ struct AgentConversation: Identifiable, Codable, Sendable, Equatable {
     var draftAttachments: [StoredAttachment]?
     var providerID: UUID?
     var modelID: String?
+    var agentDefinitionID: String?
     var recoveryNotices: [String: String]?
     var phase: RunPhase = .idle
     var messages: [ChatMessage] = []
@@ -157,7 +161,7 @@ struct AgentConversation: Identifiable, Codable, Sendable, Equatable {
     var cachedPreview: String? = nil
     private enum CodingKeys: String, CodingKey {
         case id, title, mode, createdAt, updatedAt, entry, draft, draftAttachments
-        case providerID, modelID, recoveryNotices, phase, messages
+        case providerID, modelID, agentDefinitionID, recoveryNotices, phase, messages
     }
     var preview: String {
         if entry?.state == .pendingConfirmation { return String(localized: "Siri · Awaiting confirmation: \(draft)") }

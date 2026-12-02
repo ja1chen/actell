@@ -1,18 +1,26 @@
 import XCTest
 
 @MainActor final class SkillUITests: XCTestCase {
-    func testBuiltInMemoryCanBeEnabledAndDisabledInSettings() {
+    func testBuiltInPluginsCanBeEnabledIndependentlyInSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["--ui-testing", "--ui-test-edit-list", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let sidebar = app.buttons["toggleSidebar"]
         XCTAssertTrue(sidebar.waitForExistence(timeout: 8))
         sidebar.tap()
+        let pinned = app.buttons["pinnedConversation-personal-assistant/assistant"]
+        XCTAssertFalse(pinned.exists)
         app.buttons["Settings"].tap()
         app.buttons["managePlugins"].tap()
         let toggle = app.switches["enablePlugin-memory"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Changes apply to new turns."].exists)
+        XCTAssertEqual(toggle.value as? String, "0")
+        let assistant = app.switches["enablePlugin-personal-assistant"].firstMatch
+        XCTAssertEqual(assistant.value as? String, "0")
+        assistant.switches.firstMatch.tap()
+        XCTAssertEqual(assistant.value as? String, "1")
         XCTAssertEqual(toggle.value as? String, "0")
         toggle.switches.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "1")
@@ -21,6 +29,34 @@ import XCTest
         XCTAssertEqual(toggle.value as? String, "1")
         toggle.switches.firstMatch.tap()
         XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(assistant.value as? String, "1")
+        assistant.switches.firstMatch.tap()
+        XCTAssertEqual(assistant.value as? String, "0")
+        assistant.switches.firstMatch.tap()
+        app.navigationBars["Plugins"].buttons.firstMatch.tap()
+        app.buttons["Close"].tap()
+        let newChat = app.buttons["sidebarNewConversation"]
+        if !newChat.isHittable { sidebar.tap() }
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5))
+        let recent = app.collectionViews["conversationList"].buttons["批量删除验收 3"]
+        XCTAssertLessThan(pinned.frame.midY, recent.frame.midY)
+        pinned.tap()
+        XCTAssertTrue(app.navigationBars["Personal Assistant"].waitForExistence(timeout: 5))
+        sidebar.tap()
+        newChat.tap()
+        XCTAssertTrue(app.navigationBars["New conversation"].waitForExistence(timeout: 5))
+        sidebar.tap()
+        XCTAssertEqual(app.buttons.matching(identifier: pinned.identifier).count, 1)
+        pinned.tap()
+        XCTAssertTrue(app.navigationBars["Personal Assistant"].waitForExistence(timeout: 5))
+        sidebar.tap()
+        app.buttons["Settings"].tap()
+        app.buttons["managePlugins"].tap()
+        assistant.switches.firstMatch.tap()
+        app.navigationBars["Plugins"].buttons.firstMatch.tap()
+        app.buttons["Close"].tap()
+        XCTAssertTrue(newChat.waitForExistence(timeout: 5))
+        XCTAssertFalse(pinned.exists)
     }
 
     func testNativeImportInspectToggleConfirmDeleteAndRealSkillToolCard() {

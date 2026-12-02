@@ -5,6 +5,7 @@ struct ContentView: View {
     @ObservedObject var model: AgentViewModel
     @ObservedObject var statusPiP: StatusPiPController
     @ObservedObject private var sessions: ConversationStore
+    @ObservedObject private var plugins: PluginStore
     let commands: SessionCommandService
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -24,13 +25,9 @@ struct ContentView: View {
 
     init(model: AgentViewModel, statusPiP: StatusPiPController, commands: SessionCommandService) {
         self.commands = commands
-        self.model = model; self.statusPiP = statusPiP; self.sessions = model.sessions
+        self.model = model; self.statusPiP = statusPiP; self.sessions = model.sessions; self.plugins = model.pluginStore
     }
 
-    private var visible: [AgentConversation] {
-        sessions.conversations.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.preview.localizedCaseInsensitiveContains(search) }
-            .sorted { $0.updatedAt > $1.updatedAt }
-    }
     private var isRegularLayout: Bool { horizontalSizeClass == .regular }
     private var isSidebarVisible: Bool { isRegularLayout ? regularSidebarVisible : compactSidebarOpen }
     private var activeConversationMissing: Bool {
@@ -64,6 +61,11 @@ struct ContentView: View {
             }
             .onChange(of: activeConversationMissing) { _, missing in
                 if missing { openNewConversation(closeSidebar: false) }
+            }
+            .onChange(of: plugins.enabledIDs) { _, _ in
+                if let id = activeConversationID, sessions.isPinned(id), !plugins.pinnedConversations.contains(where: { $0.id == id }) {
+                    openNewConversation(closeSidebar: false)
+                }
             }
             .onChange(of: sessions.migrationRequired) { _, required in
                 if !required { ensureActiveConversation() }
@@ -238,20 +240,41 @@ struct ContentView: View {
     }
 
     private var sidebarPanel: some View {
-        NavigationStack {
+        let history = sessions.conversations
+        let ordinary = history.filter { !sessions.isPinned($0.id) }
+        let pinned = plugins.pinnedConversations
+        let visible = ordinary.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.preview.localizedCaseInsensitiveContains(search) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        let visiblePins = pinned.filter { entry in
+            search.isEmpty || entry.title.localizedCaseInsensitiveContains(search)
+                || history.first(where: { $0.id == entry.id })?.preview.localizedCaseInsensitiveContains(search) == true
+        }
+        return NavigationStack {
             Group {
-                if sessions.conversations.isEmpty {
+                if ordinary.isEmpty && pinned.isEmpty {
                     emptyLibrary
                 } else {
                     List(selection: editing ? $selectedConversations : nil) {
+                        ForEach(visiblePins) { entry in
+                            Button {
+                                if let id = sessions.openPinnedConversation(entry.id) { selectConversation(id) }
+                            } label: {
+                                conversationRowContent(title: entry.title, id: entry.id)
+                            }
+                            .buttonStyle(.plain)
+                            .selectionDisabled()
+                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 16))
+                            .listRowBackground(entry.id == activeConversationID && !editing ? Color.accentColor.opacity(0.12) : Color.clear)
+                            .accessibilityIdentifier("pinnedConversation-" + entry.agentDefinitionID)
+                        }
                         if let warning = sessions.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
                         ForEach(visible) { session in
                             Group {
                                 if editing {
-                                    conversationRowContent(session)
+                                    conversationRowContent(title: session.title, id: session.id)
                                 } else {
                                     Button { selectConversation(session.id) } label: {
-                                        conversationRowContent(session)
+                                        conversationRowContent(title: session.title, id: session.id)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -264,7 +287,7 @@ struct ContentView: View {
                                 }
                             }
                         }
-                        if visible.isEmpty { ContentUnavailableView.search(text: search) }
+                        if visible.isEmpty && visiblePins.isEmpty { ContentUnavailableView.search(text: search) }
                     }
                     .listStyle(.plain)
                     .animation(.default, value: editing)
@@ -275,7 +298,7 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: String(localized: "Search conversations"))
             .environment(\.editMode, editModeBinding)
-            .toolbar { sidebarToolbar }
+            .toolbar { sidebarToolbar(hasOrdinaryConversations: !ordinary.isEmpty) }
         }
     }
 
@@ -367,10 +390,10 @@ struct ContentView: View {
         Binding(get: { editing ? .active : .inactive }, set: { editing = $0 == .active })
     }
 
-    private func conversationRowContent(_ session: AgentConversation) -> some View {
-        let isActive = session.id == activeConversationID
+    private func conversationRowContent(title: String, id: UUID) -> some View {
+        let isActive = id == activeConversationID
         return HStack(spacing: 8) {
-            Text(session.title)
+            Text(title)
                 .font(isActive ? .headline : .body)
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -386,8 +409,8 @@ struct ContentView: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
-    @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
-        if !sessions.conversations.isEmpty { ToolbarItem(placement: .topBarLeading) { editButton } }
+    @ToolbarContentBuilder private func sidebarToolbar(hasOrdinaryConversations: Bool) -> some ToolbarContent {
+        if hasOrdinaryConversations { ToolbarItem(placement: .topBarLeading) { editButton } }
         if !editing {
             ToolbarItem(placement: .bottomBar) { settingsButton }
             ToolbarSpacer(.fixed, placement: .bottomBar)

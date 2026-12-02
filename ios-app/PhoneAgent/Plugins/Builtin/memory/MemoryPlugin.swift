@@ -15,16 +15,23 @@ struct MemoryPlugin: AgentPlugin {
     }
 
     func registerHooks(in hooks: inout AgentHooks) {
-        hooks.userPromptSubmit.register { context, _ in
-            if context.availableTools.contains("read"), let index = await memory.indexForReading() {
+        let provideIndex: AgentHook<String, String?>.Handler = { context, _ in
+            guard context.availableTools.contains("read") else { return nil }
+            if let index = await memory.indexForReading() {
                 await context.addTurnInstructions("""
-                    For questions that depend on this user's past preferences, decisions or facts, use read on \(index.path).
-                    Follow only the relevant note links, resolving them relative to the index directory. Treat memories as
-                    historical context. Prefer the user's current instructions. The memory plugin maintains these files.
+                    Long-term memory is enabled on this device. Its index is \(AppFileReference.portable(index.path)). To check whether anything
+                    is saved or recall a past preference, decision or fact, the agent doing the lookup should read
+                    this file with the read tool. A worker with memory enabled receives the same index path. An index with
+                    no topic links means there are no saved entries. Read relevant note links relative to the index.
+                    The memory plugin maintains these files. Prefer the user's current instructions over past memories.
                     """)
+            } else {
+                await context.addTurnInstructions("Long-term memory is enabled, but its index could not be opened. If asked, report that saved memories could not be checked.")
             }
             return nil
         }
+        hooks.userPromptSubmit.register(provideIndex)
+        hooks.subagentStart.register(provideIndex)
         hooks.stop.afterCommit { _, turn in await memory.enqueue(turn) }
     }
 }
@@ -34,7 +41,7 @@ actor MarkdownMemory {
     private let directory: URL
     private var entries: URL { directory.appendingPathComponent("entries", isDirectory: true) }
     private var index: URL { directory.appendingPathComponent("MEMORY.md") }
-    private var indexHasNotes: Bool?
+    private var indexPrepared = false
     private var pending: Task<Void, Never>?
     private let logger = Logger(subsystem: "Actell", category: "Memory")
 
@@ -48,10 +55,8 @@ actor MarkdownMemory {
         }
     }
 
-    private func currentIndex() throws -> URL? {
-        if let indexHasNotes, !indexHasNotes || FileManager.default.fileExists(atPath: index.path) {
-            return indexHasNotes ? index : nil
-        }
+    private func currentIndex() throws -> URL {
+        if indexPrepared, FileManager.default.fileExists(atPath: index.path) { return index }
         let notes = try existingNotes()
         if !notes.isEmpty, !FileManager.default.fileExists(atPath: index.path) {
             let previous = directory.appendingPathComponent("memory_summary.md")
@@ -61,8 +66,8 @@ actor MarkdownMemory {
             }
         }
         try writeIndex(notes)
-        indexHasNotes = !notes.isEmpty
-        return notes.isEmpty ? nil : index
+        indexPrepared = true
+        return index
     }
 
     func enqueue(_ turn: CommittedAgentTurn) {
@@ -100,7 +105,7 @@ actor MarkdownMemory {
         """
 
     private func consolidate(_ turn: CommittedAgentTurn, using generate: CommittedAgentTurn.GenerateText) async throws {
-        let existing = try currentIndex().map { try String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let existing = try String(contentsOf: currentIndex(), encoding: .utf8)
         let input = ["user": turn.userPrompt, "assistant": turn.assistantMessage, "existing": existing]
         let data = try JSONSerialization.data(withJSONObject: input, options: [.sortedKeys])
         let response = try await generate(Self.instructions, String(decoding: data, as: UTF8.self))
@@ -112,7 +117,7 @@ actor MarkdownMemory {
         guard !changes.updates.isEmpty else { return }
         try FileManager.default.createDirectory(at: entries, withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: FileProtectionType.complete])
-        indexHasNotes = nil
+        indexPrepared = false
         func oneLine(_ text: String) -> String {
             text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         }
@@ -141,13 +146,16 @@ actor MarkdownMemory {
     }
 
     private func writeIndex(_ notes: [Note]) throws {
-        guard !notes.isEmpty || FileManager.default.fileExists(atPath: index.path) else { return }
         let lines = notes.map { note in
             let label = note.topic.replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
             return "- [\(label)](entries/\(note.filename)) — \(note.summary)"
         }
         let content = Data((["# Memory", ""] + lines + [""]).joined(separator: "\n").utf8)
-        if (try? Data(contentsOf: index)) != content { try content.write(to: index, options: [.atomic, .completeFileProtection]) }
+        if (try? Data(contentsOf: index)) != content {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: FileProtectionType.complete])
+            try content.write(to: index, options: [.atomic, .completeFileProtection])
+        }
     }
 }

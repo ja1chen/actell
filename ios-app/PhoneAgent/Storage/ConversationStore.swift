@@ -13,12 +13,14 @@ import ProviderCore
         willSet { if presentationActive && !loadingHistory { objectWillChange.send() } }
     }
     private var draftIDs: Set<UUID> = []
+    private var pinned: [UUID: PinnedConversation] = [:]
     private var unloadedIDs: Set<UUID> = []
     private var pendingRecoveries: [UUID: [RunCheckpoint]] = [:]
     private var loadingHistory = false
     /// Temporary composer drafts stay out of history and durable archives.
-    var conversations: [AgentConversation] { records.filter { !draftIDs.contains($0.id) } }
+    var conversations: [AgentConversation] { records.filter { !draftIDs.contains($0.id) }.map { registeredIdentity(for: $0) } }
     func isDraft(_ id: UUID) -> Bool { draftIDs.contains(id) }
+    func isPinned(_ id: UUID) -> Bool { pinned[id] != nil }
     private var presentationActive = true
     @Published private(set) var activeRuns: [UUID: RunIdentity] = [:]
     var activeRun: RunIdentity? { activeRuns.values.first }
@@ -161,7 +163,7 @@ import ProviderCore
         guard migrationRequired, !isMigrating, let directory, let legacyDirectory else { return }
         isMigrating = true; migrationError = nil
         defer { isMigrating = false }
-        let snapshot = conversations
+        let snapshot = records.filter { !draftIDs.contains($0.id) }
         do {
             let result = try await Task.detached(priority: .userInitiated) {
                 try SessionStorageMigration.install(snapshot, in: directory, legacyRoot: legacyDirectory)
@@ -188,7 +190,30 @@ import ProviderCore
 
     func conversation(_ id: UUID) -> AgentConversation? {
         guard let index = index(id) else { return nil }
-        return records[index]
+        return registeredIdentity(for: records[index])
+    }
+
+    func registerPinnedConversations(_ entries: [PinnedConversation]) {
+        pinned = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func registeredIdentity(for record: AgentConversation) -> AgentConversation {
+        var session = record
+        if let entry = pinned[session.id] {
+            session.title = entry.title
+            session.agentDefinitionID = entry.agentDefinitionID
+        } else if let agent = session.agentDefinitionID, pinned.values.contains(where: { $0.agentDefinitionID == agent }) {
+            // Keep all earlier chats readable. Only the registered conversation owns this identity.
+            session.agentDefinitionID = nil
+        }
+        return session
+    }
+
+    @discardableResult func openPinnedConversation(_ id: UUID) -> UUID? {
+        guard let entry = pinned[id] else { return nil }
+        if records.contains(where: { $0.id == id }) { return id }
+        let session = AgentConversation(id: id, title: entry.title, mode: .live, agentDefinitionID: entry.agentDefinitionID)
+        return insertConversation(session)
     }
     private func loadHistory(_ id: UUID) {
         guard unloadedIDs.contains(id), let journal, let position = records.firstIndex(where: { $0.id == id }) else { return }
@@ -240,9 +265,18 @@ import ProviderCore
         attach(attachment, to: message.id, in: identity.conversationID); return true
     }
     @discardableResult func create(mode: RunMode) -> UUID {
-        let conversation = AgentConversation(mode: mode)
+        insertConversation(AgentConversation(mode: mode))
+    }
+    private func insertConversation(_ conversation: AgentConversation) -> UUID {
         records.insert(conversation, at: 0); dirtyIDs.insert(conversation.id); saveNow()
         return conversation.id
+    }
+
+    func createCollaborator(id: UUID, name: String?, requester: AgentConversation) throws {
+        var worker = AgentConversation(id: id, mode: requester.mode, providerID: requester.providerID, modelID: requester.modelID)
+        if let name, !name.isEmpty { worker.title = name }
+        try commit(worker)
+        records.insert(worker, at: 0)
     }
     /// A damaged journal remains untouched; only its verified visible prefix
     /// can be used as the source for a separate, explicitly requested session.
@@ -370,7 +404,7 @@ import ProviderCore
         records[index].draftAttachments?.removeAll { $0.id == attachmentID }; dirtyIDs.insert(id); saveNow()
     }
     func rename(_ title: String, in id: UUID) {
-        guard let index = index(id) else { return }
+        guard !isPinned(id), let index = index(id) else { return }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, records[index].title != name else { return }
         records[index].title = String(name.prefix(48)); dirtyIDs.insert(id); saveNow()
@@ -394,24 +428,27 @@ import ProviderCore
         guard activeRuns.isEmpty, !migrationRequired else { return }
         for id in records.map(\.id) { delete(id) }
     }
-    func begin(in id: UUID, query: String, attachments: [StoredAttachment] = []) -> RunIdentity? {
+    func begin(in id: UUID, query: String, attachments: [StoredAttachment] = [], runID: UUID = UUID(), preserveDraft: Bool = false) -> RunIdentity? {
         guard !migrationRequired, activeRuns[id] == nil, let index = index(id) else { return nil }
         draftIDs.remove(id)
-        let identity = RunIdentity(conversationID: id, runID: UUID())
+        let identity = RunIdentity(conversationID: id, runID: runID)
         activeRuns[id] = identity
         // Auto-titling names only conversations the user has not renamed.
-        if records[index].messages.isEmpty, records[index].title == String(localized: "New conversation") {
+        if !isPinned(id), records[index].messages.isEmpty, records[index].title == String(localized: "New conversation") {
             records[index].title = String(query.prefix(48))
         }
-        records[index].phase = .running; records[index].draft = ""
-        if records[index].entry?.state == .pendingConfirmation {
+        records[index].phase = .running
+        if !preserveDraft, records[index].entry?.state == .pendingConfirmation {
             records[index].entry?.state = .submitted
             records[index].entry?.routePending = false
             records[index].entry?.runID = identity.runID
             records[index].entry?.updatedAt = Date()
         }
         records[index].messages.append(ChatMessage(runID: identity.runID, role: .user, text: query, attachments: attachments.isEmpty ? nil : attachments))
-        records[index].draftAttachments = nil
+        if !preserveDraft {
+            records[index].draft = ""
+            records[index].draftAttachments = nil
+        }
         touch(index); saveNow()
         return identity
     }

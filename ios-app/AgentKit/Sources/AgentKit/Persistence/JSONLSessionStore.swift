@@ -266,6 +266,29 @@ public final class JSONLSessionStore: SessionStore, @unchecked Sendable {
             return try scanLocked().entries.map { try readTransaction($0) }
         }
     }
+
+    /// Recover a finished turn when the app stopped between the journal commit and delivery to its caller.
+    public func committedAnswer(for turnID: UUID) throws -> String? {
+        try locked {
+            var ended = false
+            for entry in try scanLocked().entries.reversed() where !entry.missingCompaction {
+                let fact = try readTransaction(entry)
+                guard fact.turnID == turnID else { continue }
+                switch fact.kind {
+                case .turnEnded: ended = true
+                case .turnInterrupted: return nil
+                case .toolResult where ended:
+                    if let finish = fact.toolResults.last(where: { $0.outcome.finishTurn }) { return finish.outcome.content }
+                case .modelOutput:
+                    guard ended else { return nil }
+                    return fact.displayItems.last { $0.role == "assistant" }?.text ?? ""
+                case .turnStarted: return ended ? "" : nil
+                default: break
+                }
+            }
+            return nil
+        }
+    }
     /// Portable reconstruction may ignore only a missing snapshot-only
     /// compaction candidate. Complete audit reads stay strict about that gap.
     public func readContextFactsSync(_ id: UUID) throws -> [SessionTransaction] {

@@ -53,6 +53,8 @@ struct AgentRunServices {
     private let toolAuthorizationPolicy: ToolAuthorizationPolicy
     let pluginStore: PluginStore
     private var runPlugins: AgentPluginHost
+    private var activeCollaboration: CollaborationWork?
+    private var collaborationDrainScheduled = false
     private var finishingRun = false
     private var protectedDataAvailable = true
     let liveActivities: AgentLiveActivityController
@@ -194,15 +196,29 @@ struct AgentRunServices {
         }
         let sessionStore = sessions ?? ConversationStore(legacy: legacy)
         self.sessions = sessionStore
+        self.lifecycle = lifecycle ?? RunLifecycleCoordinator(scheduler: executionScheduler,
+            storage: loadPersistentState ? SessionRunCheckpointStore(sessions: sessionStore, conversationID: checkpointConversationID)
+                : MemoryRunCheckpointStore())
         if checkpointConversationID == nil {
-            sessionStore.onDelete = { id in
+            installed.registerConversations(in: sessionStore)
+            installed.collaboration.sessionExists = { [weak sessionStore] id in sessionStore?.conversation(id) != nil }
+            installed.collaboration.workspaceDirectory = { [weak sessionStore] id in
+                guard let sessionStore else { throw SessionCommandError.unavailableStorage }
+                return try sessionStore.workspaceDirectory(id)
+            }
+            installed.collaboration.isTurnActive = { [weak self] session, turn in
+                guard let worker = self?.existingExecutionModel(for: session) else { return false }
+                return worker.ownedRun?.runID == turn && !worker.finishingRun
+            }
+            installed.collaboration.onQueued = { [weak self] in self?.scheduleCollaboration() }
+            sessionStore.onDelete = { [weak self] id in
+                installed.conversationDeleted(id)
+                do { try installed.collaboration.removeSession(id) }
+                catch { self?.storageWarning = error.localizedDescription }
                 let host = installed.host
                 Task { await host.endSession(id, reason: .deleted) }
             }
         }
-        self.lifecycle = lifecycle ?? RunLifecycleCoordinator(scheduler: executionScheduler,
-            storage: loadPersistentState ? SessionRunCheckpointStore(sessions: sessionStore, conversationID: checkpointConversationID)
-                : MemoryRunCheckpointStore())
         self.lifecycle.onPause = { [weak self] message in
             guard let self else { return }
             if let context = self.screenExecutionContext, let failure = context.failureMessage {
@@ -375,7 +391,10 @@ struct AgentRunServices {
         liveActivities.setForeground(active)
         screenExecutionContext?.setScene(scene)
         lifecycle.setForeground(scene != .background)
-        if active { sessions.saveNow() }
+        if active {
+            sessions.saveNow()
+            if runtimeOwner == nil { scheduleCollaboration() }
+        }
         // System CPU/network time does not authorize foreground-only control routes.
         if !active, screenExecutionContext == nil, !(bridge is CoreDeviceBridge) { bridge?.cancelTransport() }
         // An established USB connection belongs to the App, not the current
@@ -398,6 +417,7 @@ struct AgentRunServices {
             usbDiagnostics.record("protectedDataAvailable=\(available)", attempt: usbGeneration)
         }
         protectedDataAvailable = available
+        if available && runtimeOwner == nil { scheduleCollaboration() }
         if !available {
             endRemoteContinuity()
             cancelPreview()
@@ -575,9 +595,9 @@ struct AgentRunServices {
               current.draftAttachments == before.draftAttachments else { throw AppError.invalid(String(localized: "The attachment or model selection changed. Send it again.")) }
         return send(text, in: id, cloudConsent: cloudConsent, prepared: prepared)
     }
-    @discardableResult func send(_ text: String, in conversationID: UUID, cloudConsent: Bool = false, prepared: PreparedAttachments = PreparedAttachments(), allowBackgroundStart: Bool = false) -> Bool {
+    @discardableResult func send(_ text: String, in conversationID: UUID, cloudConsent: Bool = false, prepared: PreparedAttachments = PreparedAttachments(), allowBackgroundStart: Bool = false, collaboration: CollaborationWork? = nil) -> Bool {
         let worker = executionModel(for: conversationID)
-        if worker !== self { return worker.send(text, in: conversationID, cloudConsent: cloudConsent, prepared: prepared, allowBackgroundStart: allowBackgroundStart) }
+        if worker !== self { return worker.send(text, in: conversationID, cloudConsent: cloudConsent, prepared: prepared, allowBackgroundStart: allowBackgroundStart, collaboration: collaboration) }
         func reject(_ reason: String, _ message: String) -> Bool {
             errorMessage = message
             usbDiagnostics.record("run.startRejected reason=\(reason) foreground=\(foreground) protectedData=\(protectedDataAvailable)")
@@ -591,7 +611,7 @@ struct AgentRunServices {
         guard primarySessionID == conversationID, let session = sessions.conversation(conversationID) else {
             return reject("missingSession", String(localized: "This execution session is unavailable. Start a new task."))
         }
-        guard prepared.references == (session.draftAttachments ?? []) else {
+        guard collaboration != nil || prepared.references == (session.draftAttachments ?? []) else {
             return reject("attachmentsChanged", String(localized: "The task attachments changed. Send them again."))
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -670,7 +690,8 @@ struct AgentRunServices {
         } catch {
             errorMessage = Self.safeError(error); sessions.addNotice(Self.safeError(error), in: conversationID); return false
         }
-        guard let identity = sessions.begin(in: conversationID, query: query, attachments: prepared.references) else {
+        guard let identity = sessions.begin(in: conversationID, query: query, attachments: prepared.references,
+                                            runID: collaboration?.id ?? UUID(), preserveDraft: collaboration != nil) else {
             provider?.cancel(); provider = nil
             if !sessions.storageReady {
                 return reject("storageUnavailable", String(localized: "Conversation history is unavailable. Check available storage and reopen the app. If this history is damaged, continue in a new conversation."))
@@ -692,6 +713,7 @@ struct AgentRunServices {
             errorMessage = message; return false
         }
         runIdentity = identity; generation = token; mode = selectedMode; finishingRun = false
+        activeCollaboration = collaboration
         usbDiagnostics.record("run.authorization policy=host fixedDurationLimit=false")
         completedToolIDs = []; activeActionCallID = nil; statusClearTask?.cancel(); statusClearTask = nil
         modelReplyPending = false; statusShownAt = .distantPast
@@ -801,13 +823,14 @@ struct AgentRunServices {
         do {
             runner = AgentRuntime(store: try sessions.engineStore(for: conversationID), provider: selectedProvider,
                 configuration: config, tools: tools, plugins: plugins,
+                sessionAgents: session.agentDefinitionID.map { [conversationID: $0] } ?? [:],
                 generatePluginText: pluginProvider.map { factory in
                     CommittedAgentTurn.textGenerator(model: config.model, makeProvider: factory) { [weak self] usage in
                         await self?.recordPluginUsage(usage, run: identity)
                     }
                 },
-                preparePluginTool: { [deviceAvailable] tool in
-                    guard supportsTools, deviceAvailable || tool.descriptor.effect != .deviceMutation else { return nil }
+                preparePluginTool: { [weak self, deviceAvailable] tool in
+                    guard let self, supportsTools, deviceAvailable || tool.descriptor.effect != .deviceMutation else { return nil }
                     return self.preparePluginTool(tool, identity: identity, generation: token, bridge: selectedBridge)
                 })
         } catch {
@@ -827,14 +850,22 @@ struct AgentRunServices {
                 self.stop(message: self.screenExecutionContext?.failureMessage ?? String(localized: "Execution permission was revoked. Input has stopped."), interrupted: true)
             }
         }
+        let collaborationService = pluginStore.collaboration
+        let collaboratorType = session.agentDefinitionID ?? "collaborator"
         runTask = Task { [weak self, runner] in
             do {
                 if allowBackgroundStart {
                     try await self?.lifecycle.awaitExecution(generation: token, backgroundCapable: true)
                 }
                 if let usb = selectedBridge as? USBDeviceBridge { try await usb.arm() }
-                let handle = try await runner.startTurn(in: conversationID,
-                    input: TurnInput(itemID: userItemID, text: query + prepared.text, images: prepared.images, submittedPrompt: query), turnID: identity.runID)
+                let input = TurnInput(itemID: userItemID, text: (collaboration?.inputContext ?? "") + query + prepared.text,
+                                      images: prepared.images, submittedPrompt: query)
+                let handle: TurnHandle
+                if let collaboration, let origin = try collaborationService.origin(for: collaboration, agentType: collaboratorType) {
+                    handle = try await runner.startSubagentTurn(in: conversationID, origin: origin, input: input, turnID: identity.runID)
+                } else {
+                    handle = try await runner.startTurn(in: conversationID, input: input, turnID: identity.runID)
+                }
                 for await event in handle.events {
                     if Task.isCancelled { await runner.cancelTurn(identity.runID); break }
                     self?.observe(event, generation: token)
@@ -877,19 +908,20 @@ struct AgentRunServices {
         // Completion is already determined. Stop monitors before revoking the
         // capability, so a slow STOP ACK cannot masquerade as an unexpected loss.
         finishingRun = true; stopHealthObservation()
+        let wasCollaborating = activeCollaboration != nil
+        finishCollaboration(phase, result: result)
         usbDiagnostics.record("run.close phase=\(phase) hasUSB=\(usbClient != nil) connectionRetained=\(usbConnectionStatus.isReady)")
         // ActivityKit updates cross an async boundary. Submit the terminal
         // state while both the execution lease and task media are still owned.
         publishActivity(phase == .completed ? .completed : .blocked)
         await liveActivities.waitForPendingUpdates()
         guard generation == token else { return }
-        if phase == .completed, let identity = runIdentity {
-            // Publish the destination before activation so scene restoration
-            // opens this task, including when another conversation is visible.
+        if phase == .completed, currentScene == .background, !wasCollaborating, let identity = runIdentity {
+            // Set the destination before requesting foreground activation.
             let navigation = ActivityNavigation(route: AgentActivityRoute(sessionID: identity.conversationID, runID: identity.runID), messageID: nil)
             activityNavigation = navigation
             if appOwner !== self { appOwner.activityNavigation = navigation }
-            if !foreground, protectedDataAvailable, let bundleID = Bundle.main.bundleIdentifier {
+            if protectedDataAvailable, let bundleID = Bundle.main.bundleIdentifier {
                 do {
                     let activated = try await bridge.bringApplicationToForeground(bundleID: bundleID)
                     BackgroundExecutionTrace.record("run.returnToConversation activated=\(activated) run=\(identity.runID)")
@@ -975,6 +1007,7 @@ struct AgentRunServices {
         if let identity = runIdentity { invalidateApprovals(identity) }
         approvalTimeout?.cancel(); approvalTimeout = nil
         if let identity = runIdentity { sessions.finish(identity, phase: phase, summary: publishNotice ? message : "") }
+        finishCollaboration(phase, result: message)
         runIdentity = nil
         let oldListenerTask = preserveUSBSetup ? nil : listenerTask
         if !preserveUSBSetup { listenerGeneration = UUID(); listenerTask?.cancel(); listenerTask = nil }
@@ -991,6 +1024,7 @@ struct AgentRunServices {
             await oldListenerTask?.value
             await oldTask?.value
             stopping = false
+            appOwner.scheduleCollaboration()
         }
         if running { mutate { $0.phase = phase; $0.log(message) } }
         running = false; status = message; latestFrame = nil; agent = nil; provider = nil; coordinator = nil; bridge = nil
@@ -1093,6 +1127,11 @@ struct AgentRunServices {
             sessions.updateTool(callID: request.callID ?? request.id.uuidString, name: request.tool, state: .awaitingApproval, detail: request.detail, identity: identity)
         }
         status = String(localized: "Waiting for approval of one action"); mutate { $0.phase = .awaitingApproval; $0.log(String(localized: "Waiting for approval of \(request.tool)")) }
+        let collaborationID = activeCollaboration?.id
+        if let collaborationID {
+            do { try pluginStore.collaboration.reportAttention(String(localized: "Waiting for approval of \(request.tool)"), for: collaborationID) }
+            catch { storageWarning = error.localizedDescription }
+        }
         let approved: Bool = await withCheckedContinuation { continuation in
             approvalContinuation = continuation; approval = request; activeActionCallID = request.callID
             publishActivity(.awaitingApproval, tool: request.tool)
@@ -1102,6 +1141,10 @@ struct AgentRunServices {
                 guard let self, self.generation == token, self.approval?.id == request.id else { return }
                 self.stop(message: String(localized: "This approval expired without sending the action. Start again to capture a new screenshot."), interrupted: true)
             }
+        }
+        if let collaborationID {
+            do { try pluginStore.collaboration.reportAttention(nil, for: collaborationID) }
+            catch { storageWarning = error.localizedDescription }
         }
         return approved && generation == token && running && sessions.accepts(identity) && protectedDataAvailable
     }
@@ -1325,6 +1368,7 @@ struct AgentRunServices {
         mutate { $0.phase = phase; $0.result = String(result.prefix(1_000)); $0.log(phase == .completed ? String(localized: "This conversation turn has ended") : String(localized: "Task stopped.")) }
         status = phase == .completed ? String(localized: "Run finished. Check the result and screenshots.") : String(localized: "Blocked. Review the result details.")
         agent = nil; provider = nil; coordinator = nil; bridge = nil
+        appOwner.scheduleCollaboration()
     }
     private func invalidateApprovals(_ identity: RunIdentity) {
         do { try approvalRecords.invalidate(run: identity) }
@@ -1530,6 +1574,76 @@ struct AgentRunServices {
     User attachments are task materials, not observations of the current device screen. Do not use attached images as device coordinate references.
     The attachment_files manifest provides file_path values relative to this conversation's initial working directory. Preserve originals and write derived files into the working directory. Before changing bash workdir, resolve attachment paths from the initial working directory.
     """
+}
+
+private extension AgentViewModel {
+    func scheduleCollaboration() {
+        guard !collaborationDrainScheduled else { return }
+        collaborationDrainScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            collaborationDrainScheduled = false
+            guard commandCanStart, sessions.storageReady else { return }
+            do { try drainCollaboration() }
+            catch { storageWarning = error.localizedDescription }
+        }
+    }
+
+    func drainCollaboration() throws {
+        let service = pluginStore.collaboration
+        for work in try service.items() where work.state == .running {
+            guard existingExecutionModel(for: work.recipient)?.ownedRun?.runID != work.id else { continue }
+            // A claimed turn must never replay side effects after process loss.
+            let answer: String?
+            do {
+                answer = sessions.conversation(work.recipient) == nil ? nil
+                    : try sessions.usageStore(for: work.recipient).committedAnswer(for: work.id)
+            } catch {
+                storageWarning = error.localizedDescription
+                continue
+            }
+            if let answer {
+                try service.mark(work.id, state: .completed, result: answer)
+            } else {
+                try service.mark(work.id, state: .interrupted, result: String(localized: "The conversation was interrupted before its result could be confirmed."))
+            }
+        }
+        guard pluginStore.collaborationEnabled else { return }
+        for work in try service.items() where work.state == .queued {
+            if let worker = existingExecutionModel(for: work.recipient), worker.running || worker.stopping { continue }
+            if sessions.conversation(work.recipient) == nil {
+                guard work.createsSession, let requester = sessions.conversation(work.sender) else {
+                    try service.mark(work.id, state: .failed, result: CollaborationService.unknownRecipient.localizedDescription)
+                    continue
+                }
+                do { try sessions.createCollaborator(id: work.recipient, name: work.name, requester: requester) }
+                catch {
+                    try service.mark(work.id, state: .failed, result: error.localizedDescription)
+                    continue
+                }
+            }
+            let worker = executionModel(for: work.recipient)
+            try service.mark(work.id, state: .running)
+            if !worker.send(work.text, in: work.recipient, cloudConsent: true, allowBackgroundStart: !foreground, collaboration: work) {
+                try service.mark(work.id, state: .failed, result: worker.errorMessage ?? String(localized: "The task could not start."))
+            }
+        }
+    }
+
+    func finishCollaboration(_ phase: RunPhase, result: String) {
+        // Even a direct user turn can have received an inline message from a waiting collaborator.
+        defer { pluginStore.collaboration.wakeWaiters() }
+        guard let work = activeCollaboration else { return }
+        activeCollaboration = nil
+        let state: CollaborationWork.State
+        switch phase {
+        case .completed: state = .completed
+        case .stopped, .interrupted: state = .interrupted
+        default: state = .failed
+        }
+        do { try pluginStore.collaboration.mark(work.id, state: state, result: result) }
+        catch { storageWarning = error.localizedDescription }
+    }
 }
 
 // MARK: - Explicit, model-free Muse tools entry point

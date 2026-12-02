@@ -1334,6 +1334,134 @@
         }
       }
     },
+    "Assign task" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分配任务"
+          }
+        }
+      }
+    },
+    "Check the collaboration details and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the collaboration details and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查协作信息后再试。"
+          }
+        }
+      }
+    },
+    "Choose an existing conversation or a task you participate in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose an existing conversation or a task you participate in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择已有的会话或你参与的任务。"
+          }
+        }
+      }
+    },
+    "Enter a task or message." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a task or message."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入任务或消息。"
+          }
+        }
+      }
+    },
+    "Assign tasks to collaborators and collect their results." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign tasks to collaborators and collect their results."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给协作者分配任务，并汇总结果。"
+          }
+        }
+      }
+    },
+    "Send message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送消息"
+          }
+        }
+      }
+    },
+    "The conversation was interrupted before its result could be confirmed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation was interrupted before its result could be confirmed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话已中断，尚无法确认结果。"
+          }
+        }
+      }
+    },
+    "The task could not start." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The task could not start."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务未能开始。"
+          }
+        }
+      }
+    },
     "Usage" : {
       "localizations" : {
         "en" : {
@@ -2884,22 +3012,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "变更"
-          }
-        }
-      }
-    },
-    "Changes apply to new turns." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Changes apply to new turns."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开关从下一轮对话开始生效。"
           }
         }
       }
@@ -8027,6 +8139,22 @@
         }
       }
     },
+    "Wait for feedback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait for feedback"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待反馈"
+          }
+        }
+      }
+    },
     "Window size" : {
       "localizations" : {
         "en" : {
@@ -11479,6 +11607,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机操控"
+          }
+        }
+      }
+    },
+    "Personal Assistant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal Assistant"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人助理"
           }
         }
       }

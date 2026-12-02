@@ -171,6 +171,7 @@ struct ConversationView: View {
             } else { ContentUnavailableView(String(localized: "Conversation deleted"), systemImage: "bubble.left") }
         }
         .navigationTitle(session?.title ?? String(localized: "New conversation"))
+        .navigationSubtitle(presentation.agentSubtitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let onToggleSidebar {
@@ -182,7 +183,7 @@ struct ConversationView: View {
                     .accessibilityIdentifier("toggleSidebar")
                 }
             }
-            if session != nil && !presentation.isDraft {
+            if session != nil && !presentation.isDraft && (!presentation.isPinned || (!running && !presentation.stopping)) {
                 ToolbarItem(placement: .topBarTrailing) {
                     sessionMenu
                 }
@@ -245,11 +246,13 @@ struct ConversationView: View {
     }
     private var sessionMenu: some View {
         Menu {
-            Button {
-                renameDraft = session?.title ?? ""
-                renaming = true
-            } label: { Label(String(localized: "Rename"), systemImage: "pencil") }
-                .accessibilityIdentifier("renameConversation")
+            if !presentation.isPinned {
+                Button {
+                    renameDraft = session?.title ?? ""
+                    renaming = true
+                } label: { Label(String(localized: "Rename"), systemImage: "pencil") }
+                    .accessibilityIdentifier("renameConversation")
+            }
             // Deleting is offered only when the store can actually remove the
             // session; a run or stop keeps it in place.
             if !running && !presentation.stopping {

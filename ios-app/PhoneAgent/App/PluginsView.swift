@@ -18,8 +18,6 @@ struct PluginsView: View {
                 }
             } header: {
                 Text(String(localized: "Built-in plugins"))
-            } footer: {
-                Text(String(localized: "Changes apply to new turns."))
             }
         }
         .navigationTitle(String(localized: "Plugins"))

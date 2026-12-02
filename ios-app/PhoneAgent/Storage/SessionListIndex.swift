@@ -18,6 +18,7 @@ struct SessionListIndex: Codable {
         var phase: RunPhase
         var providerID: UUID?
         var modelID: String?
+        var agentDefinitionID: String?
         var entry: SessionEntry?
         var draftPreview: String?
         var preview: String?
@@ -30,6 +31,7 @@ struct SessionListIndex: Codable {
             createdAt = conversation.createdAt; updatedAt = conversation.updatedAt
             phase = conversation.phase; providerID = conversation.providerID; modelID = conversation.modelID
             entry = conversation.entry
+            agentDefinitionID = conversation.agentDefinitionID
             draftPreview = conversation.entry?.state == .pendingConfirmation
                 ? String(conversation.draft.prefix(SessionListIndex.previewLimit)) : nil
             self.preview = preview.map { String($0.prefix(SessionListIndex.previewLimit)) }
@@ -39,6 +41,7 @@ struct SessionListIndex: Codable {
             var value = AgentConversation(mode: mode)
             value.id = id; value.title = title; value.createdAt = createdAt; value.updatedAt = updatedAt
             value.phase = phase; value.providerID = providerID; value.modelID = modelID
+            value.agentDefinitionID = agentDefinitionID
             value.entry = entry; value.draft = draftPreview ?? ""; value.cachedPreview = preview
             return value
         }
