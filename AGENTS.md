@@ -31,6 +31,8 @@
 
 默认检索范围：`ios-app/PhoneAgent`、`ios-app/PhoneAgentTests`、`ios-app/PhoneAgentUITests`、`coredevice/swift`、`coredevice/rust/src`、`devices/esp32/shared`、`devices/esp32/tests`。不要默认递归读取 `.build/`、`ios-app/Vendor/`、`coredevice/rust/vendor/` 或下载的 `managed_components/`；当问题涉及相应实现、上游兼容或历史证据时再按需查看。许可证与来源清单保留。
 
+Xcode 工程使用同步文件夹，目录内普通源码的增删和重命名会自动反映到对应 target。日常开发、构建和验证直接使用现有工程。仅在任务确需变更 target、依赖或构建设置时调整相关工程配置。
+
 验证范围：
 
 - 默认执行与改动影响范围相匹配的最小充分回归。先检查实际调用链和共享状态，选择能覆盖本次正常流程、目标故障与合理边界的测试类或用例；不能仅因测试在同一 target 中、脚本方便或“更保险”就运行整套测试。

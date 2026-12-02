@@ -1,6 +1,6 @@
 # 执言（Actell）iOS
 
-最低 iOS 27，默认 Bundle ID 为 `com.ja1chen.PhoneAgent`，可在生成工程时配置前缀。截图与输入工具默认经 VPN 回环调用 CoreDevice 开发者服务执行；连接只在实际工具调用时校验，普通聊天不要求连接。手机操控支持在“设置 → 手机操控 → 连接模式”选择 VPN 回环（默认，免 ESP32）或 ESP32 NCM，在“连接与验证”中操作；首页和消息页不再显示设备入口。ScreenCaptureKit/USB HID 实现保留，暂未提供切换开关。NCM 任务在系统后台资格有效时可继续，无需启动录屏；各会话独立运行，同一手机控制按整轮排队。服务商管理位于“设置 → 服务商”，支持添加、编辑、确认移除及恢复。会话选择服务商/模型，当前运行不允许切换配置。现有单服务商配置与 Keychain 引用自动保留；修改服务地址不会转发旧地址的密钥。已保存的 API 密钥在编辑页以正常文字色的圆点显示，仅查询存在状态，不回填真实值；不输入替换值时保留原密钥。
+最低 iOS 27，默认 Bundle ID 为 `com.ja1chen.PhoneAgent`，可在本地签名配置中覆盖。截图与输入工具默认经 VPN 回环调用 CoreDevice 开发者服务执行；连接只在实际工具调用时校验，普通聊天不要求连接。手机操控支持在“设置 → 手机操控 → 连接模式”选择 VPN 回环（默认，免 ESP32）或 ESP32 NCM，在“连接与验证”中操作；首页和消息页不再显示设备入口。ScreenCaptureKit/USB HID 实现保留，暂未提供切换开关。NCM 任务在系统后台资格有效时可继续，无需启动录屏；各会话独立运行，同一手机控制按整轮排队。服务商管理位于“设置 → 服务商”，支持添加、编辑、确认移除及恢复。会话选择服务商/模型，当前运行不允许切换配置。现有单服务商配置与 Keychain 引用自动保留；修改服务地址不会转发旧地址的密钥。已保存的 API 密钥在编辑页以正常文字色的圆点显示，仅查询存在状态，不回填真实值；不输入替换值时保留原密钥。
 
 真实模型使用 screenshot / tap / drag / wait 设备工具，最终文字回复结束本轮。支持工具的会话在系统提示词中包含已启用技能的名称和描述，按需通过 load_skill 读取技能正文。同一响应可含多个工具，按返回顺序串行执行；每个动作仍须经过原有授权、截图与故障检查，ID 不得重复或重用。模型调用数、输入数、累计 token 与固定运行时长不再作为产品预算。图像/协议大小、网络故障、系统后台资格、锁屏、手动停止、未知动作不重放仍然生效。App 不保证系统无限后台执行。
 
@@ -10,14 +10,9 @@
 
 ## 构建
 
-生成工程时可设置 `ACTELL_BUNDLE_ID_PREFIX`（完整 App Bundle ID）和 `ACTELL_DEVELOPMENT_TEAM` 环境变量，生成器会将非空值写入 Git 忽略的 `Config/Local.xcconfig`，供 Xcode 后续构建使用；未设置的值保留原有本地设置。也可手动复制 `Config/Local.xcconfig.example` 并编辑。没有本地配置时默认使用 `com.ja1chen.PhoneAgent` 和空 Team；实时活动及测试 target 从 App ID 派生。
+如需配置本机签名，编辑 `Config/Local.xcconfig`，首次设置时可从 `Config/Local.xcconfig.example` 复制。将 `ACTELL_BUNDLE_ID_PREFIX` 设为完整的 App Bundle ID，将 `ACTELL_DEVELOPMENT_TEAM` 设为开发团队 ID。Git 忽略这份本地配置。默认 App ID 为 `com.ja1chen.PhoneAgent`，Team 为空，实时活动及测试 target 的 ID 从 App ID 派生。
 
-```sh
-ACTELL_BUNDLE_ID_PREFIX=org.example.Actell ACTELL_DEVELOPMENT_TEAM=ABCDE12345 \
-  python3 ios-app/scripts/generate_xcode_project.py
-```
-
-使用已安装 Xcode 27，不更改本机签名。新增源文件后运行 `python3 ios-app/scripts/generate_xcode_project.py`（在仓库根目录）。构建缓存放 `.build/`，可使用已解析依赖的独立副本。
+使用已安装 Xcode 27，不更改本机签名。首次构建需安装着色器编译器（`xcodebuild -downloadComponent MetalToolchain`）。直接构建仓库中的 `PhoneAgent.xcodeproj`。已有同步文件夹中的普通源码会由 Xcode 自动纳入对应 target。构建缓存放 `.build/`，可使用已解析依赖的独立副本。
 
 首次解析 Xcode 工程或运行 App 测试前，先运行 `python3 ios-app/scripts/prepare_python_runtime.py`，下载并校验内嵌 CPython、Pillow 和 NumPy 的双平台依赖。`python3`／`python` 经现有命令工具执行，支持脚本、`-c` 和 `-m`，不提供独立 Agent 工具或运行时 pip 安装。接入与取消边界见 [Python 运行时](../docs/agent/PYTHON-RUNTIME.md)。
 

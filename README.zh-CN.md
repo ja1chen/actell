@@ -32,11 +32,10 @@ https://github.com/user-attachments/assets/2aefc1a7-bdf1-42e7-83b9-51bd879256c8
 
 ## 构建与测试
 
-安装 Rust 及 `aarch64-apple-ios`、`aarch64-apple-ios-sim` target。后端锁定依赖；缓存完整时可设置 `COREDEVICE_CARGO_OFFLINE=1`。Xcode 自动构建对应 Rust 库。签名覆盖与依赖准备见 [App 构建说明](ios-app/README.md)。
+安装 Xcode 的 Metal Toolchain（`xcodebuild -downloadComponent MetalToolchain`），以及 Rust 和 `aarch64-apple-ios`、`aarch64-apple-ios-sim` target。后端锁定依赖；缓存完整时可设置 `COREDEVICE_CARGO_OFFLINE=1`。Xcode 自动构建对应 Rust 库。签名覆盖与依赖准备见 [App 构建说明](ios-app/README.md)。
 
 ```sh
 python3 ios-app/scripts/prepare_python_runtime.py
-python3 ios-app/scripts/generate_xcode_project.py
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project ios-app/PhoneAgent.xcodeproj -scheme PhoneAgent \
   -destination 'generic/platform=iOS' -derivedDataPath .build/DeviceBuild \

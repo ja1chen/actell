@@ -460,6 +460,23 @@
         }
       }
     },
+    "%lld pt" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld pt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 点"
+          }
+        }
+      }
+    },
     "%lld reasoning notes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1058,6 +1075,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "执言本机身份"
+          }
+        }
+      }
+    },
+    "Acting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在执行"
           }
         }
       }
@@ -1984,6 +2017,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "参数无法展示"
+          }
+        }
+      }
+    },
+    "Assistant mascot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant mascot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助理吉祥物"
           }
         }
       }
@@ -4001,6 +4050,22 @@
         }
       }
     },
+    "Confirming" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirming"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待确认"
+          }
+        }
+      }
+    },
     "Confirming pairing" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5731,6 +5796,23 @@
         }
       }
     },
+    "CRT scanlines" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CRT scanlines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CRT 扫描线"
+          }
+        }
+      }
+    },
     "Current authorized task" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5778,6 +5860,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义供应商"
+          }
+        }
+      }
+    },
+    "Dark background" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色背景"
           }
         }
       }
@@ -7068,6 +7167,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请输入不同的有效 IPv4 接口地址和对端地址"
+          }
+        }
+      }
+    },
+    "Error" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出错"
           }
         }
       }
@@ -15252,6 +15367,23 @@
         }
       }
     },
+    "Size" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尺寸"
+          }
+        }
+      }
+    },
     "Skill" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16061,6 +16193,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂时无法查询订阅用量，请稍后再试。"
+          }
+        }
+      }
+    },
+    "Succeeded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Succeeded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
           }
         }
       }

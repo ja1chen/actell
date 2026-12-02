@@ -2,6 +2,7 @@ import XCTest
 import Combine
 import AgentKit
 import ProviderCore
+import SwiftUI
 @testable import PhoneAgent
 
 @MainActor final class PluginTests: XCTestCase {
@@ -28,6 +29,35 @@ import ProviderCore
         let conversation = try XCTUnwrap(model.sessions.conversation(id))
         XCTAssertEqual(conversation.phase, .completed, "\(text): \(worker.errorMessage ?? conversation.messages.last?.text ?? "")")
         return conversation
+    }
+
+    func testPersonalAssistantMascotReflectsConversationAndCurrentOperation() {
+        func state(_ phase: RunPhase, activity: AgentActivityAttributes.Phase? = nil,
+                   operation: AgentActivityAttributes.Operation? = nil, confirmation: Bool = false,
+                   scene: ScenePhase = .active) -> MascotState {
+            let activity = activity.map {
+                AgentActivityAttributes.ContentState(phase: $0, completedTools: 0, updatedAt: .now, operation: operation)
+            }
+            let context = PluginConversationToolbarContext(phase: phase, activity: activity, awaitingConfirmation: confirmation)
+            return PersonalAssistantToolbarTitle.mascotState(for: context, scenePhase: scene)
+        }
+
+        let outcomes: [(RunPhase, MascotState)] = [
+            (.idle, .idle), (.running, .thinking), (.awaitingApproval, .confirming),
+            (.completed, .idle), (.stopped, .standby), (.interrupted, .error), (.blocked, .error)
+        ]
+        for (phase, expected) in outcomes {
+            XCTAssertEqual(state(phase), expected, phase.rawValue)
+        }
+        XCTAssertEqual(state(.running, activity: .working), .thinking)
+        XCTAssertEqual(state(.running, activity: .working, operation: .processing), .acting)
+        XCTAssertEqual(state(.running, activity: .approved, operation: .tap), .thinking)
+        XCTAssertEqual(state(.running, activity: .executing, operation: .tap), .acting)
+        XCTAssertEqual(state(.running, activity: .working, operation: .tap, confirmation: true), .confirming)
+        XCTAssertEqual(state(.running, activity: .completed), .idle)
+        XCTAssertEqual(state(.running, activity: .blocked), .error)
+        XCTAssertEqual(state(.idle, confirmation: true), .confirming)
+        XCTAssertEqual(state(.running, activity: .executing, scene: .background), .standby)
     }
 
     func testAssistantAssignsWorkAndAnswersAWaitingCollaborator() async throws {

@@ -10,6 +10,7 @@
 | --- | --- |
 | `agents` | 收集具有稳定 ID、名称、简介、系统指令和专属工具的 `AgentDefinition`。宿主将会话与定义绑定。 |
 | `NativePlugin.pinnedConversation` | 在 App 的会话列表顶部注册一个固定入口，指定 Agent 定义和本地化标题。启用插件即可从入口打开它的专属会话。 |
+| `PinnedConversation.toolbar` | 为该插件的置顶会话提供导航栏中央视图，可指定消息区顶部的系统滚动边缘样式。中央视图可读取该会话的运行阶段、当前回合活动和待确认状态。 |
 | `NativePlugin.settingsPages` | 在设置的「扩展能力」分组之后显示已启用插件的页面入口。每个页面提供插件内唯一的 ID、本地化标题、SF Symbols 图标名和目标视图。设置页统一渲染列表行，按插件注册顺序和页面声明顺序排列。 |
 | `skillDirectories` | 读取各资源目录的 `SKILL.md`，把名称和说明加入技能目录。模型可以用 `load_skill` 加载正文，用 `read` 读取引用。 |
 | `registerHooks(in:)` | 在对应事件调用已注册的处理器。 |

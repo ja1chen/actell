@@ -639,10 +639,9 @@ cache key 可由非敏感的账户域引用、provider／model、session 和缓�
 swift test --package-path ios-app/AgentKit
 swift test --package-path ios-app/ProviderKit
 
-# App 静态检查、国际化和生成项目
+# App 静态检查与国际化
 python3 ios-app/scripts/check_source.py
 python3 ios-app/scripts/check_localizations.py
-python3 ios-app/scripts/generate_xcode_project.py
 
 # 默认核心回归与 UI 接入
 bash ios-app/scripts/test_core.sh <隔离模拟器 UDID>

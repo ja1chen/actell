@@ -54,6 +54,7 @@ struct ConversationView: View {
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session?.draftAttachments?.isEmpty == false)
     }
     var body: some View {
+        let pluginToolbar = presentation.pluginToolbar
         Group {
             if let session {
                 VStack(spacing: 0) {
@@ -67,6 +68,7 @@ struct ConversationView: View {
                         .scrollDismissesKeyboard(.interactively)
                         .simultaneousGesture(TapGesture().onEnded { focused = false })
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
+                        .scrollEdgeEffectStyle(pluginToolbar?.scrollEdgeStyle, for: .top)
                         .defaultScrollAnchor(.bottom, for: .initialOffset)
                         .scrollPosition($scrollPosition, anchor: .top)
                         .onScrollPhaseChange { old, phase, context in
@@ -174,6 +176,12 @@ struct ConversationView: View {
         .navigationSubtitle(presentation.agentSubtitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let pluginToolbar, let session {
+                ToolbarItem(placement: .principal) {
+                    pluginToolbar.title(presentation.toolbarContext(for: session))
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
             if let onToggleSidebar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: onToggleSidebar) {

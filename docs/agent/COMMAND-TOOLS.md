@@ -89,13 +89,7 @@ Workspace text returned by tools is sent to the configured model provider as con
 
 Use the pinned ios_system core, files, text, shell and curl modules plus curl's libssh2/OpenSSL dependencies rather than upstream's all-inclusive package product. The local package records upstream release URLs and checksums. `THIRD_PARTY` retains the pinned upstream command dictionaries and license. Before package resolution, run `python3 ios-app/scripts/prepare_python_runtime.py` to validate and install the locked Python binary target locally. After resolving artifacts, regenerate the App registry with `python3 ios-app/scripts/generate_command_dictionary.py`. It registers upstream aliases and exported command entry points present in both device and simulator binaries, correcting framework ownership from actual symbols, plus the App-owned Python command adapter. This is the runtime's symbol registry, not a host execution allowlist or a model-facing command inventory. Adding modules requires updating the generator's module inputs and preserving their notices.
 
-Regenerate the checked-in project with:
-
-```sh
-python3 ios-app/scripts/generate_xcode_project.py
-```
-
-Then follow the existing App build/test instructions. The ios_system binary slicing, dynamic command lookup, simulator architecture and runtime symbol loading must be validated in Xcode. A valid package manifest or generated project does not establish that native linking succeeds.
+Follow the [App build and test instructions](../../ios-app/README.md) to validate native linking, ios_system binary slicing, dynamic command lookup, simulator architecture and runtime symbol loading.
 
 ## Acceptance matrix
 

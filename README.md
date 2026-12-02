@@ -32,11 +32,10 @@ VPN apps with built-in loopback can share the same connection with regular proxy
 
 ## Build and test
 
-Install Rust with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets. The backend uses a locked dependency graph; set `COREDEVICE_CARGO_OFFLINE=1` when the cache is complete. Xcode builds the corresponding Rust library automatically. See [App build instructions](ios-app/README.md) for signing overrides and dependency setup.
+Install Xcode’s Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) and Rust with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets. The backend uses a locked dependency graph; set `COREDEVICE_CARGO_OFFLINE=1` when the cache is complete. Xcode builds the corresponding Rust library automatically. See [App build instructions](ios-app/README.md) for signing overrides and dependency setup.
 
 ```sh
 python3 ios-app/scripts/prepare_python_runtime.py
-python3 ios-app/scripts/generate_xcode_project.py
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project ios-app/PhoneAgent.xcodeproj -scheme PhoneAgent \
   -destination 'generic/platform=iOS' -derivedDataPath .build/DeviceBuild \

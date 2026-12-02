@@ -6,6 +6,18 @@ struct PinnedConversation: Identifiable {
     var id = UUID()
     let agentDefinitionID: String
     let title: String
+    var toolbar: PluginConversationToolbar? = nil
+}
+
+struct PluginConversationToolbarContext {
+    let phase: RunPhase
+    let activity: AgentActivityAttributes.ContentState?
+    let awaitingConfirmation: Bool
+}
+
+struct PluginConversationToolbar {
+    var scrollEdgeStyle: ScrollEdgeEffectStyle? = nil
+    let title: @MainActor @Sendable (PluginConversationToolbarContext) -> AnyView
 }
 
 struct NativePlugin: Identifiable {

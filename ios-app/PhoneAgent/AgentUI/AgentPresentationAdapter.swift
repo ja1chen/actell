@@ -40,6 +40,18 @@ struct ToolPresentation {
 
     var session: AgentConversation? { model.sessions.conversation(sessionID) }
     var isPinned: Bool { model.sessions.isPinned(sessionID) }
+    var pluginToolbar: PluginConversationToolbar? {
+        model.pluginStore.pinnedConversations.first { $0.id == sessionID }?.toolbar
+    }
+
+    func toolbarContext(for session: AgentConversation) -> PluginConversationToolbarContext {
+        let activity = model.activitySnapshot.flatMap { snapshot in
+            snapshot.attributes.sessionID == session.id && snapshot.attributes.runID == activeTurnID ? snapshot.state : nil
+        }
+        return PluginConversationToolbarContext(phase: session.phase, activity: activity,
+                                               awaitingConfirmation: awaitingTaskConfirmation || approvalID != nil)
+    }
+
     var agentSubtitle: String {
         guard !isPinned, let agent = session?.agentDefinitionID else { return "" }
         return model.pluginStore.host.agents.first { $0.id == agent }?.name ?? ""
