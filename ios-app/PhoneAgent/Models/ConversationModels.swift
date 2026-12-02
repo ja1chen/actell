@@ -112,6 +112,7 @@ struct ToolStep: Codable, Sendable, Equatable {
         case "wait": return String(localized: "Wait")
         case "finish": return String(localized: "Finish run")
         case "assign_task": return String(localized: "Assign task")
+        case "list_tasks": return String(localized: "View tasks")
         case "send_message": return String(localized: "Send message")
         case "wait_for_updates": return String(localized: "Wait for feedback")
         case "load_skill": return String(localized: "Skill") + (skillName.map { " · " + $0 } ?? "")

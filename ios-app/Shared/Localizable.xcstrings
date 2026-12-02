@@ -1350,6 +1350,22 @@
         }
       }
     },
+    "View tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看任务"
+          }
+        }
+      }
+    },
     "Check the collaboration details and try again." : {
       "localizations" : {
         "en" : {

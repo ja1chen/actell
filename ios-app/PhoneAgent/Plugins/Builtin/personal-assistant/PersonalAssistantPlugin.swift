@@ -23,6 +23,7 @@ struct PersonalAssistantPlugin: AgentPlugin {
     }
 
     var tools: [any AgentTool] {
-        [CollaborationTool(action: .send, service: collaboration), CollaborationTool(action: .wait, service: collaboration)]
+        [CollaborationTool(action: .list, service: collaboration), CollaborationTool(action: .send, service: collaboration),
+         CollaborationTool(action: .wait, service: collaboration)]
     }
 }

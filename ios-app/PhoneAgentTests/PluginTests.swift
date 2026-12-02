@@ -26,7 +26,7 @@ import ProviderCore
             try await Task.sleep(for: .milliseconds(20))
         }
         let conversation = try XCTUnwrap(model.sessions.conversation(id))
-        XCTAssertEqual(conversation.phase, .completed)
+        XCTAssertEqual(conversation.phase, .completed, "\(text): \(worker.errorMessage ?? conversation.messages.last?.text ?? "")")
         return conversation
     }
 
@@ -36,8 +36,9 @@ import ProviderCore
         let plugins = PluginStore(installed: [PersonalAssistantPlugin.registration(collaboration: service)],
                                   defaults: nil, collaboration: service)
         plugins.setEnabled(true, id: "personal-assistant")
-        XCTAssertEqual(Set(plugins.host.tools.map { $0.descriptor.name }), ["send_message", "wait_for_updates"])
+        XCTAssertEqual(Set(plugins.host.tools.map { $0.descriptor.name }), ["list_tasks", "send_message", "wait_for_updates"])
         let definition = try XCTUnwrap(plugins.host.agents.first)
+        let localRequest = "附录这次在当前会话处理，写入 appendix.md。"
         let provider = PluginFixtureProvider { request in
             let names = Set(request.tools.map(\.name))
             let messages = fixtureMessages(request)
@@ -45,15 +46,43 @@ import ProviderCore
             let prompt = messages[user].content
             let results = messages.suffix(from: user).filter { $0.role == .tool }.map(\.content)
             if prompt == "Check disabled plugin" {
-                XCTAssertTrue(names.isDisjoint(with: ["assign_task", "send_message", "wait_for_updates"]))
+                XCTAssertTrue(names.isDisjoint(with: ["assign_task", "list_tasks", "send_message", "wait_for_updates"]))
                 XCTAssertFalse(request.instructions?.contains(definition.instructions) == true)
                 return []
             }
             func call(_ name: String, _ arguments: [String: Any]) throws -> [ModelToolCall] {
                 let data = try JSONSerialization.data(withJSONObject: arguments)
-                return [.init(id: "step-\(results.count)", name: name, arguments: String(decoding: data, as: UTF8.self))]
+                return [.init(id: request.id.uuidString, name: name, arguments: String(decoding: data, as: UTF8.self))]
             }
-            XCTAssertTrue(names.isSuperset(of: ["send_message", "wait_for_updates"]))
+            XCTAssertTrue(names.isSuperset(of: ["list_tasks", "send_message", "wait_for_updates"]))
+            if prompt == localRequest {
+                XCTAssertTrue(request.instructions?.contains(definition.instructions) == true)
+                XCTAssertTrue(names.contains("write"))
+                if results.isEmpty { return try call("write", ["file_path": "appendix.md", "content": "Revised appendix"]) }
+                return []
+            }
+            if prompt == "Find the library hours" {
+                if results.isEmpty { return try call("assign_task", ["prompt": "Look up the library hours"]) }
+                let receipt = try JSONDecoder().decode([String: String].self, from: Data(results[0].utf8))
+                if results.count == 1 { return try call("wait_for_updates", ["from": [try XCTUnwrap(receipt["task_id"])]]) }
+                return []
+            }
+            if prompt == "Shorten the appendix" {
+                switch results.count {
+                case 0: return try call("list_tasks", [:])
+                case 1:
+                    let tasks = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(results[0].utf8)) as? [[String: Any]])
+                    XCTAssertEqual(tasks.compactMap { $0["goal"] as? String }, ["Look up the library hours", "Check the edition"])
+                    let review = try XCTUnwrap(tasks.first { $0["goal"] as? String == "Check the edition" })
+                    XCTAssertEqual((review["latest_message"] as? [String: String])?["text"], "Check the new appendix")
+                    return try call("send_message", ["to": try XCTUnwrap(review["task_id"] as? String), "message": prompt])
+                case 2:
+                    let receipt = try JSONDecoder().decode([String: String].self, from: Data(results[1].utf8))
+                    return try call("wait_for_updates", ["from": [try XCTUnwrap(receipt["message_id"])]])
+                default: XCTAssertTrue(results.last?.contains("completed") == true)
+                }
+                return []
+            }
             if prompt.contains("Another assistant acting as a reviewer") || prompt.contains("Revise as the reviewer") {
                 XCTAssertTrue(request.instructions?.contains(definition.instructions) == true)
                 XCTAssertFalse(names.contains("assign_task"))
@@ -67,12 +96,16 @@ import ProviderCore
                 let task = try XCTUnwrap(receipt["task_id"])
                 XCTAssertEqual(receipt["state"], "queued")
                 switch results.count {
-                case 1: return try call("wait_for_updates", ["from": [task]])
+                case 1: return try call("list_tasks", ["task_id": task])
                 case 2:
-                    XCTAssertTrue(results[1].contains("Which edition?"))
-                    return try call("send_message", ["to": task, "message": "Use the second edition"])
+                    let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(results[1].utf8)) as? [[String: Any]])
+                    XCTAssertEqual(rows.compactMap { $0["task_id"] as? String }, [task])
+                    return try call("wait_for_updates", ["from": [task]])
                 case 3:
-                    let receipt = try JSONDecoder().decode([String: String].self, from: Data(results[2].utf8))
+                    XCTAssertTrue(results[2].contains("Which edition?"))
+                    return try call("send_message", ["to": task, "message": "Use the second edition"])
+                case 4:
+                    let receipt = try JSONDecoder().decode([String: String].self, from: Data(results[3].utf8))
                     return try call("wait_for_updates", ["from": [try XCTUnwrap(receipt["message_id"])], "mode": "all", "include_result": true])
                 default:
                     XCTAssertTrue(results.last?.contains("completed") == true)
@@ -82,7 +115,11 @@ import ProviderCore
             }
             XCTAssertFalse(names.contains("assign_task"))
             XCTAssertFalse(request.instructions?.contains(definition.instructions) == true)
-            if prompt == "Ordinary chat" || prompt.contains("Check the new appendix") { return [] }
+            if prompt.contains("Shorten the appendix") {
+                XCTAssertTrue(messages[..<user].contains { $0.role == .user && $0.content.contains("Check the new appendix") })
+                return []
+            }
+            if prompt == "Ordinary chat" || prompt.contains("Check the new appendix") || prompt.contains("Look up the library hours") { return [] }
             let line = try XCTUnwrap(prompt.components(separatedBy: "\n").first { $0.hasPrefix("Task ID: ") })
             let task = String(line.dropFirst("Task ID: ".count).dropLast())
             switch results.count {
@@ -108,6 +145,7 @@ import ProviderCore
         XCTAssertEqual(assignments.count, 1)
         let assignment = try XCTUnwrap(assignments.first)
         XCTAssertEqual(assignment.state, .completed)
+        XCTAssertEqual(try service.listTasks(in: assistant, taskID: assignment.id).first?.state, .completed)
         XCTAssertEqual(sessions.conversation(assignment.recipient)?.title, "Reviewer")
         sessions.setDraft("Unsent note", in: assignment.recipient)
         let followup = try service.submit(.message, id: UUID(), sender: assistant, turn: UUID(), to: assignment.id,
@@ -116,6 +154,26 @@ import ProviderCore
         XCTAssertEqual(reply.map(\.messageID), [followup.id])
         XCTAssertEqual(reply.first?.text, "Done")
         XCTAssertEqual(sessions.conversation(assignment.recipient)?.draft, "Unsent note")
+        _ = try await send("Find the library hours", in: assistant, using: model)
+        _ = try await send("Shorten the appendix", in: assistant, using: model)
+        let outgoing = try service.items().filter { $0.sender == assistant }
+        let tasks = outgoing.filter { $0.kind == .assignment }
+        XCTAssertEqual(tasks.count, 2)
+        XCTAssertEqual(Set(tasks.map(\.recipient)).count, 2)
+        let edit = try XCTUnwrap(outgoing.last)
+        XCTAssertEqual(edit.kind, .message)
+        XCTAssertEqual(edit.taskID, assignment.id)
+        XCTAssertEqual(edit.recipient, assignment.recipient)
+        XCTAssertEqual(edit.state, .completed)
+        let reopened = CollaborationService(file: documents.appendingPathComponent("collaboration.json"))
+        let recent = try reopened.listTasks(in: assistant)
+        XCTAssertEqual(recent.map(\.taskID), tasks.map(\.id))
+        XCTAssertEqual(recent.first?.latestMessage?.messageID, edit.id)
+        let accepted = try service.items().map(\.id)
+        _ = try await send(localRequest, in: assistant, using: model)
+        let localFile = try sessions.workspaceDirectory(assistant).appendingPathComponent("appendix.md")
+        XCTAssertEqual(try String(contentsOf: localFile, encoding: .utf8), "Revised appendix")
+        XCTAssertEqual(try service.items().map(\.id), accepted)
         plugins.setEnabled(false, id: "personal-assistant")
         _ = try await send("Check disabled plugin", in: assistant, using: model)
         plugins.setEnabled(true, id: "personal-assistant")
@@ -314,12 +372,14 @@ import ProviderCore
                                          name: nil, text: "Follow-up in order", references: [])
         // A queue written by a previous installation may still contain its data container ID.
         var saved = try JSONDecoder().decode([CollaborationWork].self, from: Data(contentsOf: file))
+        for index in saved.indices { saved[index].updatedAt = nil }
         let legacy = "/private/var/mobile/Containers/Data/Application/" + UUID().uuidString + "/Documents/memories/MEMORY.md"
         let position = try XCTUnwrap(saved.firstIndex { $0.id == queued.id })
         saved[position].text += " " + legacy
         saved[position].references = [legacy]
         try JSONEncoder().encode(saved).write(to: file)
         let service = CollaborationService(file: file)
+        XCTAssertEqual(try service.listTasks(in: sender).map(\.taskID), [queued.id, finished.id, interrupted.id])
         let plugins = PluginStore(installed: [PersonalAssistantPlugin.registration(collaboration: service)],
                                   defaults: nil, collaboration: service)
         let provider = PluginFixtureProvider { request in
@@ -350,6 +410,62 @@ import ProviderCore
         XCTAssertEqual(outcomes.first { $0.turnID == finished.id }?.text, "Saved answer")
         XCTAssertNil(sessions.conversation(interrupted.recipient))
         XCTAssertEqual(sessions.conversation(queued.recipient)?.messages.filter { $0.role == .user }.count, 2)
+        XCTAssertEqual(try service.listTasks(in: sender, taskID: interrupted.id).first?.state, .interrupted)
+        XCTAssertEqual(try service.listTasks(in: queued.recipient).map(\.taskID), [queued.id])
+        sessions.delete(finishedSession)
+        XCTAssertTrue(try service.listTasks(in: sender, taskID: finished.id).isEmpty)
+    }
+
+    func testTaskQueriesKeepAssignmentsSeparateAndFeedbackUnread() async throws {
+        let file = try directory().appendingPathComponent("collaboration.json")
+        let service = CollaborationService(file: file)
+        let sender = UUID(), other = UUID()
+        let goal = "Review the appendix. " + String(repeating: "Reference material. ", count: 40)
+        let first = try service.submit(.assignment, id: UUID(), sender: sender, turn: UUID(), to: nil,
+                                       name: nil, text: goal, references: [])
+        let recipient = first.recipient
+        service.sessionExists = { $0 == recipient || $0 == other }
+        let second = try service.submit(.assignment, id: UUID(), sender: sender, turn: UUID(), to: recipient,
+                                        name: nil, text: "Check the bibliography", references: [])
+        XCTAssertEqual(try service.listTasks(in: sender).map(\.taskID), [second.id, first.id])
+        XCTAssertNotEqual(try service.listTasks(in: sender).last?.goal, goal)
+        try service.mark(first.id, state: .running)
+        XCTAssertEqual(try service.listTasks(in: sender).map(\.taskID), [first.id, second.id])
+        let followUp = try service.submit(.message, id: UUID(), sender: sender, turn: UUID(), to: first.id,
+                                          name: nil, text: "Revise the appendix", references: [])
+        XCTAssertEqual(try service.listTasks(in: sender, taskID: first.id).first?.state, .running)
+        try service.mark(first.id, state: .completed, result: "Reviewed")
+        XCTAssertEqual(try service.listTasks(in: sender, taskID: first.id).first?.state, .queued)
+        try service.mark(followUp.id, state: .running)
+        let progress = try service.submit(.message, id: UUID(), sender: recipient, turn: followUp.id, to: first.id,
+                                          name: nil, text: "Checking the figures", references: [])
+        _ = try service.submit(.message, id: UUID(), sender: recipient, turn: followUp.id, to: other,
+                               name: nil, text: "A separate conversation", references: [])
+
+        let before = try Data(contentsOf: file)
+        let reopened = CollaborationService(file: file)
+        let task = try XCTUnwrap(reopened.listTasks(in: sender, taskID: first.id).first)
+        XCTAssertEqual(task.role, "assigner")
+        XCTAssertEqual(task.goal, first.text)
+        XCTAssertEqual(task.state, .running)
+        XCTAssertEqual(task.latestMessage?.messageID, progress.id)
+        XCTAssertEqual(task.latestMessage?.direction, "received")
+        let received = try XCTUnwrap(reopened.listTasks(in: recipient, taskID: first.id).first)
+        XCTAssertEqual(received.role, "assignee")
+        XCTAssertEqual(received.latestMessage?.direction, "sent")
+        XCTAssertEqual(received.latestMessage?.text, progress.text)
+        XCTAssertTrue(try reopened.listTasks(in: other).isEmpty)
+        XCTAssertTrue(try reopened.listTasks(in: other, taskID: first.id).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        _ = try XCTUnwrap(reopened.items().first { $0.id == progress.id && $0.state == .queued })
+        let feedback = try await reopened.wait(in: sender, sources: [progress.id], all: false, includeResult: false)
+        XCTAssertEqual(feedback.map(\.text), [progress.text])
+        for index in 1...20 {
+            _ = try reopened.submit(.assignment, id: UUID(), sender: sender, turn: UUID(), to: nil,
+                                    name: nil, text: "Later task \(index)", references: [])
+        }
+        XCTAssertFalse(try reopened.listTasks(in: sender).contains { $0.taskID == first.id })
+        XCTAssertEqual(try reopened.listTasks(in: sender, taskID: first.id).first?.goal, goal)
     }
 
     func testEnabledPluginsSupplySkillsToolsAndHooksToTheSameTurn() async throws {

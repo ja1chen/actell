@@ -24,6 +24,7 @@ struct CollaborationWork: Codable, Identifiable, Sendable {
     var resultRead = false
     var pendingAttention: String?
     var receivedInTurn: UUID?
+    var updatedAt: Date?
 
     var inputContext: String {
         var lines = ["Collaboration \(kind.rawValue) from session \(sender.uuidString)."]
@@ -45,6 +46,22 @@ struct CollaborationUpdate: Encodable {
     enum CodingKeys: String, CodingKey {
         case kind, source, text, references, taskID = "task_id", messageID = "message_id", turnID = "turn_id"
     }
+}
+
+struct CollaborationTaskSummary: Encodable {
+    struct Message: Encodable {
+        let messageID: UUID
+        let direction: String
+        let text: String
+        enum CodingKeys: String, CodingKey { case messageID = "message_id", direction, text }
+    }
+
+    let taskID: UUID
+    let role: String
+    let goal: String
+    let state: CollaborationWork.State
+    let latestMessage: Message?
+    enum CodingKeys: String, CodingKey { case taskID = "task_id", role, goal, state, latestMessage = "latest_message" }
 }
 
 @MainActor final class CollaborationService {
@@ -84,6 +101,49 @@ struct CollaborationUpdate: Encodable {
         } else { loaded = [] }
         records = loaded
         return loaded
+    }
+
+    func listTasks(in session: UUID, taskID: UUID? = nil) throws -> [CollaborationTaskSummary] {
+        let visible = try items().enumerated().filter { _, work in
+            (work.sender == session || work.recipient == session) && (taskID == nil || (work.taskID ?? work.id) == taskID)
+        }
+        let grouped = Dictionary(grouping: visible) { $0.element.taskID ?? $0.element.id }
+        typealias History = (assignment: CollaborationWork, work: [CollaborationWork], activity: Date, order: Int)
+        let histories = grouped.values.compactMap { entries -> History? in
+            guard let first = entries.first, first.element.kind == .assignment else { return nil }
+            let assignment = first.element
+            // A turn can also message a third conversation. Only the two task participants share this exchange.
+            let exchange = entries.filter { _, work in
+                (work.sender == assignment.sender && work.recipient == assignment.recipient) ||
+                (work.sender == assignment.recipient && work.recipient == assignment.sender)
+            }
+            let activity = exchange.lazy.compactMap { $0.element.updatedAt }.max() ?? .distantPast
+            return (assignment, exchange.map(\.element), activity, exchange.last?.offset ?? first.offset)
+        }
+        // Older collaboration files have submission order but no activity timestamps.
+        let recent = histories.sorted { ($0.activity, $0.order) > ($1.activity, $1.order) }
+        func summaryText(_ value: String) -> String {
+            let preview = value.prefix(512)
+            return taskID == nil && preview.endIndex != value.endIndex ? String(preview) + "…" : value
+        }
+        return recent.prefix(20).map { history in
+            let assignment = history.assignment
+            // A follow-up can queue while an earlier request on this task is still running.
+            let requests = history.work.filter { $0.recipient == assignment.recipient }
+            let request = requests.first { $0.state == .running }
+                ?? requests.first { $0.state == .queued }
+                ?? requests.last ?? assignment
+            var state = request.state
+            if state == .delivered, let turn = request.receivedInTurn {
+                state = history.work.first { $0.id == turn }?.state ?? .delivered
+            }
+            let message = history.work.last { $0.kind == .message }.map {
+                CollaborationTaskSummary.Message(messageID: $0.id, direction: $0.sender == session ? "sent" : "received",
+                                                  text: summaryText($0.text))
+            }
+            return CollaborationTaskSummary(taskID: assignment.id, role: assignment.sender == session ? "assigner" : "assignee",
+                                            goal: summaryText(assignment.text), state: state, latestMessage: message)
+        }
     }
 
     private func save(_ next: [CollaborationWork]) throws {
@@ -137,7 +197,7 @@ struct CollaborationUpdate: Encodable {
         let shared = try references.map { try AppFileReference.shared($0, from: try workspaceDirectory?(sender)) }
         let work = CollaborationWork(id: id, kind: kind, sender: sender, recipient: recipient, senderTurn: turn,
                                      taskID: kind == .assignment ? id : relatedTask, createsSession: to == nil,
-                                     name: name, text: AppFileReference.portable(text), references: shared)
+                                     name: name, text: AppFileReference.portable(text), references: shared, updatedAt: Date())
         next.append(work)
         try save(next)
         onQueued?()
@@ -159,6 +219,7 @@ struct CollaborationUpdate: Encodable {
         var next = try items()
         guard let index = next.firstIndex(where: { $0.id == id }), !next[index].state.hasResult else { return }
         next[index].state = state
+        next[index].updatedAt = Date()
         next[index].result = result.map(AppFileReference.portable)
         next[index].pendingAttention = nil
         try save(next)
@@ -169,6 +230,7 @@ struct CollaborationUpdate: Encodable {
         guard let index = next.firstIndex(where: { $0.id == id }), next[index].state == .running,
               next[index].pendingAttention != message else { return }
         next[index].pendingAttention = message
+        next[index].updatedAt = Date()
         try save(next)
     }
 
@@ -245,6 +307,7 @@ struct CollaborationUpdate: Encodable {
                     if incoming {
                         next[index].state = .delivered
                         next[index].receivedInTurn = turnID
+                        next[index].updatedAt = Date()
                         changed = true
                     }
                     else if !work.resultRead && recipientStatus[index] != "recipient_waiting" { next[index].resultRead = true; changed = true }
