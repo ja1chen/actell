@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    private static let minimumConversationRowHeight: CGFloat = 44
+
     @ObservedObject var model: AgentViewModel
     @ObservedObject var statusPiP: StatusPiPController
     @ObservedObject private var sessions: ConversationStore
@@ -256,40 +258,36 @@ struct ContentView: View {
                 } else {
                     List(selection: editing ? $selectedConversations : nil) {
                         ForEach(visiblePins) { entry in
-                            Button {
+                            conversationRow(title: entry.title, id: entry.id) {
                                 if let id = sessions.openPinnedConversation(entry.id) { selectConversation(id) }
-                            } label: {
-                                conversationRowContent(title: entry.title, id: entry.id)
                             }
-                            .buttonStyle(.plain)
                             .selectionDisabled()
-                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 16))
-                            .listRowBackground(entry.id == activeConversationID && !editing ? Color.accentColor.opacity(0.12) : Color.clear)
                             .accessibilityIdentifier("pinnedConversation-" + entry.agentDefinitionID)
                         }
-                        if let warning = sessions.warning { Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
+                        if let warning = sessions.warning {
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                                .font(.footnote).foregroundStyle(.orange)
+                                .listRowSeparator(.hidden)
+                        }
                         ForEach(visible) { session in
-                            Group {
-                                if editing {
-                                    conversationRowContent(title: session.title, id: session.id)
-                                } else {
-                                    Button { selectConversation(session.id) } label: {
-                                        conversationRowContent(title: session.title, id: session.id)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 16))
-                            .listRowBackground(session.id == activeConversationID && !editing ? Color.accentColor.opacity(0.12) : Color.clear)
+                            conversationRow(
+                                title: session.title, id: session.id,
+                                action: editing ? nil : { selectConversation(session.id) }
+                            )
                             .swipeActions {
                                 if !model.isRunning(in: session.id) {
                                     Button(String(localized: "Delete"), role: .destructive) { sessions.delete(session.id) }
                                 }
                             }
                         }
-                        if visible.isEmpty && visiblePins.isEmpty { ContentUnavailableView.search(text: search) }
+                        if visible.isEmpty && visiblePins.isEmpty {
+                            ContentUnavailableView.search(text: search)
+                                .listRowSeparator(.hidden)
+                        }
                     }
                     .listStyle(.plain)
+                    .listRowSpacing(0)
+                    .environment(\.defaultMinListRowHeight, Self.minimumConversationRowHeight)
                     .animation(.default, value: editing)
                     .accessibilityIdentifier("conversationList")
                 }
@@ -390,13 +388,13 @@ struct ContentView: View {
         Binding(get: { editing ? .active : .inactive }, set: { editing = $0 == .active })
     }
 
-    private func conversationRowContent(title: String, id: UUID) -> some View {
+    private func conversationRow(title: String, id: UUID, action: (() -> Void)?) -> some View {
         let isActive = id == activeConversationID
-        return HStack(spacing: 8) {
+        let label = HStack(spacing: 6) {
             Text(title)
                 .font(isActive ? .headline : .body)
                 .lineLimit(1)
-            Spacer(minLength: 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if isActive && !editing {
                 Image(systemName: "checkmark")
                     .font(.caption.weight(.semibold))
@@ -404,9 +402,21 @@ struct ContentView: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        .frame(minHeight: Self.minimumConversationRowHeight)
         .contentShape(Rectangle())
         .accessibilityAddTraits(isActive ? .isSelected : [])
+
+        return Group {
+            if let action {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowBackground(isActive && !editing ? Color.accentColor.opacity(0.12) : Color.clear)
+        .listRowSeparator(.hidden)
     }
 
     @ToolbarContentBuilder private func sidebarToolbar(hasOrdinaryConversations: Bool) -> some ToolbarContent {
@@ -522,6 +532,18 @@ struct ContentView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
+
+#if DEBUG
+extension ContentView {
+    init(previewingConversationList model: AgentViewModel) {
+        self.init(model: model, statusPiP: StatusPiPController(),
+                  commands: SessionCommandService(sessions: model.sessions, runner: model))
+        _activeConversationID = State(initialValue: model.sessions.conversations.first?.id)
+        _compactSidebarOpen = State(initialValue: true)
+        _sidebarMounted = State(initialValue: true)
+    }
+}
+#endif
 
 private struct DrawerPanGesture: UIGestureRecognizerRepresentable {
     let isOpen: Bool

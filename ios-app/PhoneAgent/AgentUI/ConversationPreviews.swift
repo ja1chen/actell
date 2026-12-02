@@ -13,6 +13,22 @@ import UIKit
         AgentViewModel(sessions: ConversationStore(inMemory: true), loadPersistentState: false)
     }
 
+    static func makeListModel() -> AgentViewModel {
+        let model = makeModel()
+        model.pluginStore.setEnabled(true, id: "personal-assistant")
+        for title in [
+            "周末去哪里散步",
+            "把这周的会议笔记整理成一份可以发给团队的摘要",
+            "读书清单",
+            "比较两条通勤路线",
+            "准备周五的分享",
+            "给照片起个名字"
+        ].reversed() {
+            model.sessions.rename(title, in: model.sessions.create(mode: .live))
+        }
+        return model
+    }
+
     /// Synthetic home-screen image for attachment and preview slots.
     static func syntheticImage() -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 300, height: 560)).image { context in
@@ -207,7 +223,9 @@ private struct ToolCardGallery: View {
     }
 
     private func card<Preview: View>(_ tool: ToolStep, @ViewBuilder preview: () -> Preview) -> some View {
-        ToolInvocationView(configuration: ToolInvocationConfiguration(tool: tool, hasPreview: true), preview: preview)
+        ToolInvocationView(configuration: ToolInvocationConfiguration(tool: tool, hasPreview: true)) {
+            preview()
+        }
     }
 }
 
@@ -240,6 +258,10 @@ private struct ConversationPreviewPage: View {
         model = seededModel
         conversationID = seededConversation
     }
+}
+
+#Preview("会话列表") {
+    ContentView(previewingConversationList: ConversationPreviewSeed.makeListModel())
 }
 
 #Preview("会话 · 已完成历史") {
