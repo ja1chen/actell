@@ -82,6 +82,7 @@ private actor RuntimeToolLog {
 }
 private struct RuntimeHookPlugin: AgentPlugin {
     var tools: [any AgentTool] = []
+    var agents: [AgentDefinition] = []
     let configure: @Sendable (inout AgentHooks) -> Void
     func registerHooks(in hooks: inout AgentHooks) { configure(&hooks) }
 }
@@ -749,7 +750,11 @@ private actor RuntimeMemoryStore: SessionStore {
     func testDelegatedTurnUsesChildContextAndItsOwnStopDecision() async throws {
         let child = UUID(), origin = SubagentOrigin(parentSessionID: UUID(), parentTurnID: UUID(), agentType: "research")
         let events = RuntimeToolLog(), provider = RuntimeFixtureProvider([.text("draft"), .text("child report")])
-        let plugin = RuntimeHookPlugin { hooks in
+        let lookup = tool(events, name: "research_lookup")
+        let definition = AgentDefinition(id: "research", name: "Research", summary: "", instructions: "Research the primary sources.") {
+            $0 == origin ? [lookup] : []
+        }
+        let plugin = RuntimeHookPlugin(agents: [definition]) { hooks in
             hooks.sessionStart.register { _, _ in XCTFail("Child entered the main session lifecycle"); return nil }
             hooks.userPromptSubmit.register { _, _ in XCTFail("Delegation was reported as user input"); return nil }
             hooks.stop.register { _, _ in XCTFail("Child entered the main stop hook"); return nil }
@@ -766,13 +771,17 @@ private actor RuntimeMemoryStore: SessionStore {
             }
         }
         let runtime = AgentRuntime(store: RuntimeMemoryStore(), provider: provider, configuration: .init(model: "fixture"),
-                                   plugins: .init(plugins: [plugin]))
+                                   plugins: .init(plugins: [plugin]), sessionAgents: [child: definition.id])
         let handle = try await runtime.startSubagentTurn(in: child, origin: origin, input: .init(text: "look up evidence"))
         let result = await handle.result(), observed = await events.values(), inputs = await provider.inputs()
         XCTAssertEqual(result.text, "child report")
         XCTAssertEqual(observed, ["look up evidence", "draft", "child report"])
         XCTAssertEqual(inputs[0].first.flatMap(Self.lastTextPart), "child context")
         XCTAssertEqual(inputs[1].last.flatMap(Self.lastTextPart), "include sources")
+        for request in await provider.allRequests() {
+            XCTAssertTrue(request.instructions?.contains(definition.instructions) == true)
+            XCTAssertEqual(request.tools.map(\.name), ["research_lookup"])
+        }
     }
 
     private nonisolated static func lastTextPart(_ item: ModelInputItem) -> String? {

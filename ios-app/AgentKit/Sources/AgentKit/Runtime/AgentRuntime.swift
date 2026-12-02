@@ -9,15 +9,17 @@ public actor AgentRuntime {
     private let tools: [any AgentTool]
     private let generatePluginText: CommittedAgentTurn.GenerateText?
     private let plugins: AgentPluginHost
+    private let sessionAgents: [UUID: String]
+    private let preparePluginTool: @Sendable (any AgentTool) -> (any AgentTool)?
     private var sessions: [UUID: SessionEngine] = [:]
     public init(store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration,
                 tools: [any AgentTool] = [], plugins: AgentPluginHost = AgentPluginHost(),
-                generatePluginText: CommittedAgentTurn.GenerateText? = nil,
-                preparePluginTool: @Sendable (any AgentTool) -> (any AgentTool)? = { $0 }) {
+                sessionAgents: [UUID: String] = [:], generatePluginText: CommittedAgentTurn.GenerateText? = nil,
+                preparePluginTool: @escaping @Sendable (any AgentTool) -> (any AgentTool)? = { $0 }) {
         self.store = store; self.provider = provider; self.configuration = configuration
-        var names = Set(tools.map { $0.descriptor.name })
-        let extensions = plugins.tools.compactMap(preparePluginTool).filter { names.insert($0.descriptor.name).inserted }
-        self.tools = tools + extensions
+        self.tools = tools
+        self.sessionAgents = sessionAgents
+        self.preparePluginTool = preparePluginTool
         self.generatePluginText = generatePluginText
         self.plugins = plugins
     }
@@ -42,7 +44,16 @@ public actor AgentRuntime {
     }
     private func engine(_ id: UUID) -> SessionEngine {
         if let value = sessions[id] { return value }
-        let value = SessionEngine(id: id, store: store, provider: provider, configuration: configuration, tools: tools, plugins: plugins, generatePluginText: generatePluginText)
+        let definition = sessionAgents[id].flatMap { selected in plugins.agents.first { $0.id == selected } }
+        let register: @Sendable (SubagentOrigin?) -> [any AgentTool] = { [tools, plugins, preparePluginTool] origin in
+            var names = Set(tools.map { $0.descriptor.name })
+            let contributions = plugins.tools + (definition?.tools(origin) ?? [])
+            return tools + contributions.compactMap(preparePluginTool).filter { names.insert($0.descriptor.name).inserted }
+        }
+        let instructions = [configuration.instructions, definition?.instructions].compactMap { $0 }
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let value = SessionEngine(id: id, store: store, provider: provider, configuration: configuration,
+                                  instructions: instructions, registerTools: register, plugins: plugins, generatePluginText: generatePluginText)
         sessions[id] = value
         return value
     }
@@ -53,8 +64,10 @@ private actor SessionEngine {
     let store: any SessionStore
     let provider: any ModelProvider
     let configuration: AgentConfiguration
-    let tools: [any AgentTool]
+    let registerTools: @Sendable (SubagentOrigin?) -> [any AgentTool]
+    var tools: [any AgentTool] = []
     let generatePluginText: CommittedAgentTurn.GenerateText?
+    let baseInstructions: String
     var instructions: String
     let plugins: AgentPluginHost
     var restored = RestoredContext()
@@ -65,11 +78,14 @@ private actor SessionEngine {
     var continuation: AsyncStream<AgentRuntimeEvent>.Continuation?
     var stopReason: StopReason?
     var lastFailedCompactionRevision: Int?
-    init(id: UUID, store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, tools: [any AgentTool], plugins: AgentPluginHost, generatePluginText: CommittedAgentTurn.GenerateText?) {
-        self.id = id; self.store = store; self.provider = provider; self.configuration = configuration; self.tools = tools
+    init(id: UUID, store: any SessionStore, provider: any ModelProvider, configuration: AgentConfiguration, instructions: String,
+         registerTools: @escaping @Sendable (SubagentOrigin?) -> [any AgentTool], plugins: AgentPluginHost, generatePluginText: CommittedAgentTurn.GenerateText?) {
+        self.id = id; self.store = store; self.provider = provider; self.configuration = configuration
+        self.registerTools = registerTools
         self.plugins = plugins
         self.generatePluginText = generatePluginText
-        self.instructions = configuration.instructions
+        self.baseInstructions = instructions
+        self.instructions = instructions
     }
     var scope: ProviderReplayScope {
         configuration.scope ?? .init(provider: provider.identity.implementation, endpoint: provider.identity.endpoint.absoluteString,
@@ -99,6 +115,7 @@ private actor SessionEngine {
     }
     func start(input: TurnInput, turnID: UUID, subagent: SubagentOrigin?) async throws -> TurnHandle {
         guard active == nil else { throw AgentRuntimeError.busy }
+        tools = registerTools(subagent)
         active = turnID; generation = UUID(); stopReason = nil
         let currentGeneration = generation, currentFence = ExecutionFence()
         fence = currentFence
@@ -117,6 +134,7 @@ private actor SessionEngine {
     }
     func compact(strategy: CompactionStrategy) async throws -> CompactionOutcome {
         guard active == nil else { throw AgentRuntimeError.busy }
+        tools = registerTools(nil)
         active = UUID(); generation = UUID()
         let token = generation
         defer { active = nil }
@@ -134,7 +152,7 @@ private actor SessionEngine {
         let supplements = TurnInstructions()
         let context = AgentHookContext(sessionID: id, turnID: turnID, subagent: subagent,
                                        availableTools: Set(tools.map { $0.descriptor.name }), turnInstructions: nil)
-        defer { instructions = configuration.instructions }
+        defer { instructions = baseInstructions }
         do {
             var names = Set<String>()
             for tool in tools { guard names.insert(tool.descriptor.name).inserted else { throw AgentRuntimeError.duplicateToolName(tool.descriptor.name) } }
@@ -151,7 +169,7 @@ private actor SessionEngine {
             let submission = AgentHookContext(sessionID: id, turnID: turnID, subagent: subagent,
                                               availableTools: context.availableTools, turnInstructions: supplements)
             let feedback = await inputHook.feedback(submission, input.submittedPrompt)
-            instructions = await ([configuration.instructions] + supplements.parts).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            instructions = await ([baseInstructions] + supplements.parts).filter { !$0.isEmpty }.joined(separator: "\n\n")
             try check(token)
             let userItem = ModelInputItem.message(role: .user, content: [.text(input.text)] + images.map(ModelInputContent.image))
             try await commit(.init(sessionID: id, turnID: turnID, kind: .turnStarted,

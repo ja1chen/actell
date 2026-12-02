@@ -5,6 +5,7 @@ import ProviderCore
 public protocol AgentPlugin: Sendable {
     func registerHooks(in hooks: inout AgentHooks)
     var tools: [any AgentTool] { get }
+    var agents: [AgentDefinition] { get }
     /// Each directory contains a SKILL.md entry point and its resources.
     var skillDirectories: [URL] { get }
 }
@@ -12,7 +13,26 @@ public protocol AgentPlugin: Sendable {
 public extension AgentPlugin {
     func registerHooks(in hooks: inout AgentHooks) {}
     var tools: [any AgentTool] { [] }
+    var agents: [AgentDefinition] { [] }
     var skillDirectories: [URL] { [] }
+}
+
+/// A conversation identity. The host binds sessions to definitions and their tools.
+public struct AgentDefinition: Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let summary: String
+    public let instructions: String
+    public let tools: @Sendable (SubagentOrigin?) -> [any AgentTool]
+
+    public init(id: String, name: String, summary: String, instructions: String,
+                tools: @escaping @Sendable (SubagentOrigin?) -> [any AgentTool] = { _ in [] }) {
+        self.id = id
+        self.name = name
+        self.summary = summary
+        self.instructions = instructions
+        self.tools = tools
+    }
 }
 
 public struct SubagentOrigin: Sendable, Equatable {
@@ -229,6 +249,7 @@ public struct AgentHooks: Sendable {
 public final class AgentPluginHost: Sendable {
     public let hooks: AgentHooks
     public let tools: [any AgentTool]
+    public let agents: [AgentDefinition]
     public let skillDirectories: [URL]
     private let lifecycles: [PluginSessions]
 
@@ -246,6 +267,7 @@ public final class AgentPluginHost: Sendable {
         self.hooks = hooks
         self.lifecycles = lifecycles
         self.tools = plugins.flatMap(\.tools)
+        self.agents = Self.definitions(plugins.flatMap(\.agents))
         self.skillDirectories = plugins.flatMap(\.skillDirectories)
     }
 
@@ -255,7 +277,13 @@ public final class AgentPluginHost: Sendable {
         self.hooks = hooks
         self.lifecycles = hosts.flatMap(\.lifecycles)
         self.tools = hosts.flatMap(\.tools)
+        self.agents = Self.definitions(hosts.flatMap(\.agents))
         self.skillDirectories = hosts.flatMap(\.skillDirectories)
+    }
+
+    private static func definitions(_ candidates: [AgentDefinition]) -> [AgentDefinition] {
+        var ids = Set<String>()
+        return candidates.filter { ids.insert($0.id).inserted }
     }
 
     func openingContext(for id: UUID, source: SessionStartSource) async -> [String] {

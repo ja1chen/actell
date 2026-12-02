@@ -55,12 +55,6 @@ struct DeviceTool: AgentTool {
         default: return schema(["summary": property("string", "Brief user-visible outcome summary in the response language; no reasoning")], required: ["summary"])
         }
     }
-    static func property(_ type: String, _ description: String) -> ProviderCore.JSONValue {
-        .object(["type": .string(type), "description": .string(description)])
-    }
-    static func schema(_ properties: [String: ProviderCore.JSONValue], required: [String] = []) -> ProviderCore.JSONValue {
-        .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(ProviderCore.JSONValue.string)), "additionalProperties": .bool(false)])
-    }
     func execute(_ invocation: ToolInvocation, context: ToolExecutionContext) async throws -> ToolOutcome {
         try await context.checkCancellation()
         guard let parameters = invocation.arguments.foundation as? [String: Any] else { throw AppError.invalid(String(localized: "Arguments could not be displayed")) }
