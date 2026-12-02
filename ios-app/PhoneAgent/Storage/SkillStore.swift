@@ -97,9 +97,9 @@ struct SkillPackage: Codable, Identifiable, Equatable, Sendable {
     // Shipped references are immutable and never written into user directories.
     static let builtinID = UUID(uuidString: "8098422E-79C6-49BF-9205-E58F166F42D5")!
     static let creatorID = UUID(uuidString: "E6C42B35-1664-47CE-8595-1E368668267B")!
-    var builtinPackages: [SkillPackage] {
-        Self.loadBuiltinEntries(at: builtinRoot).map(\.package)
-    }
+    var builtinEntries: [(package: SkillPackage, directory: URL)] { Self.loadBuiltinEntries(at: builtinRoot) }
+    var builtinPackages: [SkillPackage] { builtinEntries.map(\.package) }
+    func directory(forUserSkill id: UUID) -> URL? { locations[id] }
     static func loadBuiltinEntries(at root: URL?) -> [(package: SkillPackage, directory: URL)] {
         guard let root, let folders = try? FileManager.default.contentsOfDirectory(
             at: root,

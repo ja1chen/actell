@@ -8,6 +8,8 @@ Importing a folder copies the full folder, including scripts and assets, into it
 
 Existing `Library/Application Support/PhoneAgent/Skills/skills-v1.json` data is validated and migrated into these directories with IDs, references and enabled state preserved. The archive is removed only after successful migration. Corrupt archives and conflicting destination contents are preserved and reported instead of overwritten. The archive is not used as ongoing skill storage.
 
+In Settings → Skills, open a skill and tap the current file name to browse its folders. Select a script, reference or other text file to read its source.
+
 The built-in `skill-creator` guides conversation-based creation using the existing [file and command tools](COMMAND-TOOLS.md). The root `SKILL.md` must be a regular UTF-8 file with valid frontmatter. A malformed entrypoint is skipped with a library warning and can be corrected on disk. `load_skill` returns the complete current `SKILL.md`, its directory and entrypoint path, and a catalog of readable UTF-8 Markdown/TXT references. Read references with the `read` tool using paths resolved from the returned directory. There are no skill-specific document count or size caps. Other files and unreadable references are omitted from the catalog and do not block discovery. Importing or loading a skill does not run its scripts. Supporting files are available separately through the normal file and command tools within their existing permissions.
 
 ## Repository layout and build-time bundling

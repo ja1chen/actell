@@ -3474,6 +3474,23 @@
         }
       }
     },
+    "Choose a file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件"
+          }
+        }
+      }
+    },
     "Choose a file smaller than 32 KiB containing the server certificate and private key." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19524,6 +19541,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "执行会话不可用，请重新发起任务"
+          }
+        }
+      }
+    },
+    "This file cannot be displayed as text." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file cannot be displayed as text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法以文本显示这个文件。"
+          }
+        }
+      }
+    },
+    "This folder is empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is empty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件夹为空"
           }
         }
       }

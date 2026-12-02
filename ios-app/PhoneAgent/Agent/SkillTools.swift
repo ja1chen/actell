@@ -14,12 +14,12 @@ struct SkillCatalog: Sendable {
 
     @MainActor var enabledSnapshot: [SkillPackage] {
         let base = store.enabledSnapshot
-        return base + pluginSkills(alongside: base)
+        return base + visiblePluginEntries(alongside: base).map(\.package)
     }
 
-    func pluginSkills(alongside base: [SkillPackage]) -> [SkillPackage] {
+    func visiblePluginEntries(alongside base: [SkillPackage]) -> [(package: SkillPackage, directory: URL)] {
         var names = Set(base.map(\.name))
-        return pluginEntries.map(\.package).filter { names.insert($0.name).inserted }
+        return pluginEntries.filter { names.insert($0.package.name).inserted }
     }
 
     @MainActor func load(named name: String) throws -> String {
